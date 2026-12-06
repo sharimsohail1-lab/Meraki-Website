@@ -4,3 +4,6 @@ node_modules/
 .vercel
 *.log
 __pycache__/
+
+# browser automation screenshots/snapshots
+/.playwright-mcp
