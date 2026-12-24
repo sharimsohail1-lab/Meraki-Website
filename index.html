@@ -5,18 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meraki by Saima — Hand-finished Pakistani womenswear</title>
 <meta name="description" content="A small, considered collection of hand-embroidered Pakistani womenswear, made in Lahore and shipped across the United States.">
-<link rel="canonical" href="https://merakibysaima.com/">
+<link rel="canonical" href="https://www.merakibysaima.com/">
 <meta name="theme-color" content="#FBF8F4">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Meraki by Saima">
 <meta property="og:title" content="Meraki by Saima — Hand-finished Pakistani womenswear">
 <meta property="og:description" content="A small, considered collection of hand-embroidered Pakistani womenswear, made in Lahore and shipped across the United States.">
-<meta property="og:url" content="https://merakibysaima.com/">
-<meta property="og:image" content="https://merakibysaima.com/img/og.jpg">
+<meta property="og:url" content="https://www.merakibysaima.com/">
+<meta property="og:image" content="https://www.merakibysaima.com/img/og.jpg">
 <meta property="og:image:alt" content="A Meraki by Saima look — rose pink silk with a saffron dupatta.">
-<meta property="og:locale" content="en_GB">
+<meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
+
+<!-- Who this is, for search engines. Only what the page itself already says. -->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"Organization","@id":"https://www.merakibysaima.com/#org","name":"Meraki by Saima","url":"https://www.merakibysaima.com/","logo":"https://www.merakibysaima.com/img/logo.png","sameAs":["https://www.instagram.com/merakibysaima.usa/"]},
+{"@type":"WebSite","url":"https://www.merakibysaima.com/","name":"Meraki by Saima","publisher":{"@id":"https://www.merakibysaima.com/#org"}}
+]}
+</script>
 
 <link rel="icon" href="img/icon.png" sizes="180x180" type="image/png">
 <link rel="apple-touch-icon" href="img/icon.png">
@@ -33,6 +41,8 @@
      nobody could refuse. -->
 </head>
 <body>
+
+<a class="skip" id="skip" href="#/">Skip to content</a>
 
 <header>
   <div class="hdr">
@@ -94,10 +104,13 @@
   <div class="mobcollections hidden" id="mob-collections-list"></div>
 </header>
 
-<main>
+<main id="main" tabindex="-1">
 
 <!-- ============ HOME ============ -->
-<div class="view" id="view-home">
+<!-- data-home="loading" keeps the sections below the hero out of the way until
+     the ones above them are known, so nothing is drawn and then pushed down.
+     renderHomeSections() removes it. -->
+<div class="view" id="view-home" data-home="loading">
   <!-- data-hero-state starts at "loading" in the markup, not in script, because
        the answer to "which hero" lives behind /api/site-settings and the page
        paints long before that lands. Anything decided in JS is decided after
@@ -186,7 +199,10 @@
          empty otherwise, so a single campaign — or none — carries no control
          at all, not a hidden one. No arrows here on purpose: the hero moves on
          its own, and arrowheads over campaign photography read as chrome. -->
-    <div class="hero-dots hidden" id="hero-dots" role="tablist" aria-label="Campaigns"></div>
+    <div class="hero-controls hidden" id="hero-controls">
+      <div class="hero-dots" id="hero-dots" role="tablist" aria-label="Campaigns"></div>
+      <button class="hero-pause" id="hero-pause" type="button"><span aria-hidden="true"></span></button>
+    </div>
   </section>
 
   <!-- FEATURED EDIT. The heading, the link label and where that link goes are
@@ -302,10 +318,10 @@
 <!-- ============ COLLECTION ============ -->
 <div class="view hidden pagepad" id="view-collection">
   <!-- The heading carries the collection's own name on a collection route, and
-       the general title everywhere else. Written by renderGrids(). -->
+       the general title everywhere else. Written by renderListing(). -->
   <h1 class="page" id="collection-title">The Collection</h1>
   <!-- A sale campaign's own line, on the sale page and only when exactly one
-       campaign is behind everything shown. Written by renderGrids(). -->
+       campaign is behind everything shown. Written by renderListing(). -->
   <p class="lede sale-sub hidden" id="sale-subheading"></p>
   <p class="subtle" id="collection-count"></p>
   <div class="filters" id="filters" role="group" aria-label="Filter the collection">
@@ -319,6 +335,9 @@
     <p class="body">We couldn’t find that collection. It may have been renamed or retired.</p>
     <a class="pill pill-ghost" style="padding:14px 28px" href="#/collection">View all collections</a>
   </div>
+  <button class="pill pill-ghost hidden" id="collection-retry" type="button" data-retry>Try again</button>
+  <!-- A sale that has ended, or a filter nothing matches. -->
+  <a class="pill pill-ghost onward hidden" id="collection-onward" href="#/collection">See all pieces</a>
   <div class="grid" id="collection-grid"></div>
 </div>
 
@@ -333,7 +352,12 @@
   <!-- Shown instead of the product when the catalogue is still loading, failed
        to load, or genuinely has no such piece. Uses .subtle so it matches the
        collection count line rather than introducing new styling. -->
-  <p class="subtle hidden" id="pdp-state"></p>
+  <p class="subtle hidden" id="pdp-state" role="status"></p>
+  <button class="pill pill-ghost hidden" id="pdp-retry" type="button" data-retry>Try again</button>
+  <div class="empty hidden" id="pdp-missing">
+    <p class="body">We couldn’t find that piece. It may have been renamed or retired.</p>
+    <a class="pill pill-ghost" style="padding:14px 28px" href="#/collection">See all pieces</a>
+  </div>
   <div class="pdp">
     <div class="gallery">
       <!-- No src here on purpose: this view is hidden on load and script.js sets
@@ -396,7 +420,7 @@
 <div class="view hidden pagepad inq" id="view-inquiry">
   <div id="inq-form-wrap">
     <h1 class="page">Your inquiry</h1>
-    <p class="subtle" id="bag-label">Nothing selected yet</p>
+    <p class="subtle" id="bag-label" tabindex="-1">Nothing selected yet</p>
     <div class="inq-cols">
       <!-- One column: the pieces, then what they come to. The summary belongs
            under the list, not beside it, so the two share a column rather than
@@ -414,7 +438,7 @@
         <p>Tell us a little about you</p>
         <label>Name
           <input name="name" placeholder="Your name" autocomplete="name"
-                 maxlength="120" aria-describedby="err-name">
+                 maxlength="120" aria-describedby="err-name" aria-required="true">
           <span class="err hidden" id="err-name"></span>
         </label>
         <!-- inputmode="tel" brings up the numeric keypad on a phone; the field
@@ -422,10 +446,10 @@
              the number is normalised on submit rather than fought over. -->
         <label>Phone
           <input name="phone" type="tel" inputmode="tel" placeholder="(201) 555-1234"
-                 autocomplete="tel" maxlength="40" aria-describedby="err-phone">
+                 autocomplete="tel" maxlength="40" aria-describedby="err-phone" aria-required="true">
           <span class="err hidden" id="err-phone"></span>
         </label>
-        <label>Email <span class="opt">optional</span>
+        <label><span>Email <span class="opt">optional</span></span>
           <input name="email" type="email" inputmode="email" placeholder="you@email.com"
                  autocomplete="email" maxlength="254" aria-describedby="err-email">
           <span class="err hidden" id="err-email"></span>
@@ -433,7 +457,7 @@
         <!-- Full names to read, two-letter codes to store. A select rather than
              free text so there is nothing to normalise and nothing to mistype. -->
         <label>State
-          <select name="state" autocomplete="address-level1" aria-describedby="err-state">
+          <select name="state" autocomplete="address-level1" aria-required="true" aria-describedby="err-state">
             <option value="">Select your state</option>
             <option value="AL">Alabama</option>
             <option value="AK">Alaska</option>
@@ -494,7 +518,7 @@
              usually wear, not a claim about what is in stock — it is not joined
              to inventory and is not filtered by product. -->
         <label>Preferred Size
-          <select name="preferred_size" aria-describedby="err-preferred_size">
+          <select name="preferred_size" aria-required="true" aria-describedby="err-preferred_size">
             <option value="">Select a size</option>
             <option value="38">38</option>
             <option value="40">40</option>
@@ -510,7 +534,7 @@
           <span class="hint">Choose your usual size, or Unsure if you would like guidance.</span>
           <span class="err hidden" id="err-preferred_size"></span>
         </label>
-        <label>Anything else <span class="opt">optional</span>
+        <label><span>Anything else <span class="opt">optional</span></span>
           <textarea name="note" rows="3" maxlength="2000"
                     placeholder="Occasion, dates, alterations…" aria-describedby="err-note"></textarea>
           <span class="err hidden" id="err-note"></span>
@@ -523,6 +547,9 @@
   </div>
   <div class="thanks hidden" id="inq-thanks">
     <h1>Thank you.</h1>
+    <!-- What the form already promises. A response note set in the app is shown
+         instead of it. -->
+    <p id="inq-default-note">Your inquiry has reached us. Our team will reply personally on WhatsApp or email to talk through sizing, fabric and timing.</p>
     <p id="inq-response-note"></p>
     <button class="pill pill-ghost sm" data-nav="#/collection">Continue browsing</button>
   </div>
@@ -644,8 +671,10 @@
     from children.</p>
 
   <h2>Asking us about privacy</h2>
-  <p id="legal-contact">Write to us with any question about this page or about information we hold,
-    and we will answer.</p>
+  <p id="legal-contact">Message us on <a href="https://www.instagram.com/merakibysaima.usa/"
+    target="_blank" rel="noopener noreferrer">Instagram</a><span class="hidden" id="legal-email"> or write to
+    <a id="legal-email-link"></a></span> with any question about this page or about information we
+    hold, and we will answer.</p>
 
   <h2>Changes to this page</h2>
   <p>If we change how any of this works, we will update this page and the date at the top of it.</p>

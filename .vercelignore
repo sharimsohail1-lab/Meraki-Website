@@ -1,0 +1,7 @@
+# Not part of the site. Without this every file in the repository is served at
+# its own address. lib/ must NOT be listed: the functions in api/ need it.
+*.md
+sql
+test
+tools
+img/source

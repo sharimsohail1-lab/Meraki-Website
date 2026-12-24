@@ -1,7 +1,9 @@
 -- Inquiries carry a U.S. state and one preferred size.
 --
 -- Run once in the Supabase SQL editor, against the schema 001 already created.
--- Safe to re-run: every statement is guarded.
+-- Safe to re-run: every statement is guarded. If 003 has already been run, run it
+-- again after this one. Both define the same function and the last one wins, so
+-- this file alone would quietly stop recording sale prices on inquiries.
 --
 -- Two facts move to the inquiry itself rather than to each item. A customer has
 -- one size and lives in one place; asking per garment would ask the same

@@ -77,7 +77,8 @@ function formatPrice(value, currency) {
   try {
     return new Intl.NumberFormat('en-US', {
       style: 'currency', currency: currency || 'USD',
-      minimumFractionDigits: 0, maximumFractionDigits: value % 1 ? 2 : 0
+      /* $135, but never $149.5. */
+      minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: value % 1 ? 2 : 0
     }).format(value);
   } catch (e) {
     return '$' + value;
@@ -191,6 +192,57 @@ function srcsetFrom(variants, src, masterW, masterH, dims) {
   return IMG_SRCSET[src] || '';
 }
 
+/* ---------------------------------------------------------------------------
+ * Vercel's image optimizer.
+ *
+ * Photographs live in Supabase Storage, where every byte sent to a visitor is
+ * counted against the project. Asked for through /_vercel/image, a photograph
+ * is fetched from Storage once per width, re-encoded, and served from Vercel's
+ * edge to everyone after that — so what a visitor downloads is both smaller and
+ * no longer Supabase's to send.
+ *
+ * WIDTHS and QUALITY must match `images` in vercel.json exactly: the optimizer
+ * refuses any other value. 85 was chosen by eye against the masters, on
+ * embroidery and plain silk at full size; lower settings visibly smear a weave.
+ *
+ * Only the photographs on a page go through it. The viewer still opens the
+ * untouched master, and the master is what every <img src> names, so nothing
+ * depends on the optimizer being there. If it ever refuses — a used-up monthly
+ * allowance, a local server that has no such route — the page falls back to the
+ * app's own renditions and then to the master. See the error listener below.
+ *
+ * Setting IMAGE_OPTIMIZER to false turns the whole thing off. */
+var IMAGE_OPTIMIZER = true;
+var IMAGE_WIDTHS = [320, 540, 800, 1080, 1440];
+var IMAGE_QUALITY = 85;
+var IMAGE_SOURCE = /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/product-images\//;
+
+/* The optimizer never enlarges, so a width past the master's own simply returns
+   the master's pixels re-encoded. Each candidate is therefore described by the
+   smaller of the two — the file's real width — and the list stops at the first
+   one that reaches it.
+
+   Without a known width every size is offered at face value. The largest may
+   then claim more than it holds, but it is still the most detailed file there
+   is, so the claim can never lose a sharper one. */
+function optimizedSrcset(src, masterW) {
+  if (blank(src) || !IMAGE_SOURCE.test(src)) return '';
+  var out = [];
+  for (var i = 0; i < IMAGE_WIDTHS.length; i++) {
+    var w = IMAGE_WIDTHS[i];
+    out.push('/_vercel/image?url=' + encodeURIComponent(src) + '&w=' + w + '&q=' + IMAGE_QUALITY
+      + ' ' + (masterW > 0 ? Math.min(w, Math.round(masterW)) : w) + 'w');
+    if (masterW > 0 && w >= masterW) break;
+  }
+  return out.join(', ');
+}
+
+/* What this image should offer the browser right now, and what to try if that
+   fails. */
+function imageSrcset(image) {
+  return (IMAGE_OPTIMIZER && image.optimized) || image.srcset || '';
+}
+
 /* Ordered by sort_order, with the primary photograph first. Every renderer
    treats images[0] as the hero, so hero selection is decided once, here. */
 function mapImages(list, fallbackAlt) {
@@ -205,7 +257,8 @@ function mapImages(list, fallbackAlt) {
         height: img.height || null,
         isPrimary: img.is_primary === true,
         order: typeof img.sort_order === 'number' ? img.sort_order : i,
-        srcset: srcsetFrom(img.variants, img.src, img.width, img.height, img.variant_dimensions)
+        srcset: srcsetFrom(img.variants, img.src, img.width, img.height, img.variant_dimensions),
+        optimized: optimizedSrcset(img.src, img.width)
       };
     })
     .filter(function (img) { return !blank(img.src); });
@@ -394,7 +447,10 @@ var PRODUCTS = [];
 var state = { filter:'all', slug:null, collection:null, edit:null, size:null, shot:0, bag:[], sent:false,
   /* Where the piece on screen was opened from, and whether leaving it is a
      step back rather than a fresh navigation. See resolveReturn(). */
-  returnTo:null, inExcursion:false };
+  returnTo:null, inExcursion:false,
+  /* Which view is on screen, and whether the visitor has yet to be shown the
+     thank-you for an inquiry that finished sending while they were elsewhere. */
+  view:null, sentUnseen:false };
 
 /* Is the catalogue usable yet? 'loading' | 'ready' | 'error'.
 
@@ -407,9 +463,7 @@ var catalogue = { status: 'loading', error: null };
 function setCatalogueState(status, error) {
   catalogue.status = status;
   catalogue.error = error || null;
-  renderGrids();
-  renderBag();
-  route();   /* re-resolve wherever the visitor already is, without a refresh */
+  dataChanged();
 }
 
 var $ = function (s) { return document.querySelector(s); };
@@ -438,9 +492,15 @@ function findProductBySlug(slug) {
   var canonical = PRODUCTS.filter(function (p) { return p.slug === slug; })[0];
   if (canonical) return canonical;
 
-  return PRODUCTS.filter(function (p) {
+  var alias = PRODUCTS.filter(function (p) {
     return (p.slugAliases || []).indexOf(slug) !== -1;
-  })[0] || null;
+  })[0];
+  if (alias) return alias;
+
+  /* Last, the same address in the wrong case — some keyboards and messaging
+     apps capitalise what is pasted into them. */
+  var lower = String(slug == null ? '' : slug).toLowerCase();
+  return lower === slug ? null : findProductBySlug(lower);
 }
 
 /* The one place a link to a piece is written. Every card, rail and customer
@@ -500,8 +560,14 @@ function priceHTML(p) {
    a lone remote original still renders correctly from its src. */
 function imgHTML(image, sizes, attrs) {
   if (!image || blank(image.src)) return '';
-  return '<img src="' + esc(image.src) + '" alt="' + esc(image.alt) + '"' +
-    (image.srcset ? ' srcset="' + esc(image.srcset) + '" sizes="' + esc(sizes) + '"' : '') +
+  var srcset = imageSrcset(image);
+  /* srcset ahead of src: the parser would otherwise be free to start on the
+     master before it has read that there was a smaller choice. */
+  return '<img' +
+    (srcset ? ' srcset="' + esc(srcset) + '" sizes="' + esc(sizes) + '"' : '') +
+    (srcset && image.srcset && srcset !== image.srcset
+      ? ' data-renditions="' + esc(image.srcset) + '"' : '') +
+    ' src="' + esc(image.src) + '" alt="' + esc(image.alt) + '"' +
     ' ' + (attrs || '') + '>';
 }
 
@@ -511,11 +577,22 @@ function imgHTML(image, sizes, attrs) {
 var THUMB_EAGER = 4;
 
 /* ---------- cards ---------- */
-var CARD_SIZES = '(max-width:640px) 92vw, (max-width:1100px) 44vw, 300px';
+/* What each grid's cards are as wide as; the column counts are in .grid. The
+   last term is the widest a card gets, since the content width stops growing. */
+var CARD_SIZES = '(max-width:640px) 92vw, (max-width:899px) 44vw, (max-width:1199px) 30vw, 336px';
+var CARD_SIZES_3 = '(max-width:640px) 92vw, (max-width:899px) 44vw, (max-width:1199px) 30vw, 456px';
+var CARD_SIZES_SMALL = '(max-width:899px) 44vw, 290px';
 
-function cardHTML(p, small) {
+/* An address is something other people type, truncate and paste. A stray % makes
+   decodeURIComponent throw, and one bad link must not take the page with it. */
+function safeDecode(s) {
+  try { return decodeURIComponent(s); } catch (e) { return String(s); }
+}
+
+function cardHTML(p, small, sizes) {
   return '<a class="card" href="' + productPath(p) + '">' +
-    '<div class="shot">' + imgHTML(p.images[0], CARD_SIZES, 'loading="lazy" decoding="async"') + '</div>' +
+    '<div class="shot">' + imgHTML(p.images[0], small ? CARD_SIZES_SMALL : sizes || CARD_SIZES,
+      'loading="lazy" decoding="async"') + '</div>' +
     '<div class="meta"><p class="name">' + esc(p.name) + '</p>' + priceHTML(p) +
     (small ? '' : '<p class="status"><span class="dot" style="background:' + esc(p.dot) + '"></span>' + esc(p.availabilityLabel) + '</p>') +
     '</div></a>';
@@ -597,83 +674,6 @@ function matchesFilter(p, filter) {
   return p.availability === 'made_to_order' || p.availability === 'both';
 }
 
-/* Which piece the home hero shows is Saima's choice, made in the app and read
-   from Website Settings as a product id. It is resolved against the published
-   catalogue, which is already filtered to published and unarchived — so a
-   featured piece that is retired, archived or unpublished simply stops
-   resolving, and the hero goes back to being a photograph with no caption.
-   There is deliberately no fallback piece: naming a garment Saima did not
-   choose is worse than naming none. */
-function featuredProduct() {
-  return blank(SETTINGS.featured_product_id) ? null : findProduct(SETTINGS.featured_product_id);
-}
-
-/* The editorial photograph exactly as index.html shipped it, captured before
-   anything can overwrite it so the hero can always be put back. Without this
-   the swap is one-way: once a product photograph is in place, a later render
-   that has no product to show leaves the wrong garment on screen. */
-var HERO_EDITORIAL = null;
-
-/* Null while the homepage hero is the Roselle film. Everything downstream
-   already guards on it, so the featured-product photograph swap simply has
-   nothing to swap rather than throwing. */
-function heroImg() { return $('.hero-img img'); }
-
-function captureHeroEditorial() {
-  var img = heroImg();
-  if (!img || HERO_EDITORIAL) return;
-  HERO_EDITORIAL = {
-    src: img.getAttribute('src'), srcset: img.getAttribute('srcset'),
-    sizes: img.getAttribute('sizes'), alt: img.getAttribute('alt')
-  };
-}
-
-function setHeroImage(shot) {
-  var img = heroImg();
-  if (!img || !shot || blank(shot.src)) return;
-  if (img.getAttribute('src') === shot.src) return;   /* already right; don't refetch */
-  img.src = shot.src;
-  img.alt = shot.alt || '';
-  if (shot.srcset) { img.srcset = shot.srcset; img.sizes = shot.sizes || '(max-width:940px) 100vw, 53vw'; }
-  else { img.removeAttribute('srcset'); img.removeAttribute('sizes'); }
-}
-
-/* The caption and the photograph move together or not at all.
- *
- * Three things could otherwise disagree — the caption, the photograph and the
- * alt text — and any two of them naming different garments is worse than
- * showing no caption. So there are exactly two safe states:
- *
- *   a featured piece that resolves AND has a photograph → its caption, its
- *   photograph, its alt
- *
- *   anything else → the editorial photograph with its own alt, no caption
- *
- * A featured piece with no usable image is not a partial success; it falls
- * back completely. */
-function renderHero() {
-  var tag = byId('hero-tag');
-  if (!tag) return;
-  captureHeroEditorial();
-
-  var p = featuredProduct();
-  var shot = (p && p.images.length && !blank(p.images[0].src)) ? p.images[0] : null;
-  var safe = !!(p && shot);
-
-  tag.classList.toggle('hidden', !safe);
-
-  if (!safe) {
-    byId('hero-name').textContent = '';
-    byId('hero-status').textContent = '';
-    setHeroImage(HERO_EDITORIAL);
-    return;
-  }
-
-  byId('hero-name').textContent = p.name;
-  byId('hero-status').textContent = p.availabilityLabel;
-  setHeroImage(shot);
-}
-
 /* Whether the global size note may be shown to a customer at all. It reads
    "sizes 38–46 and custom" — a promise the storefront cannot currently let
    anyone act on, so while size selection is hidden the note is hidden with it
@@ -710,7 +710,7 @@ function collectionNavHTML() {
 function publicEdits() {
   return (CURATED_EDITS || []).filter(function (e) {
     if (!e || blank(e.slug) || blank(e.title)) return false;
-    return (e.product_ids || []).some(function (id) { return !!findProductById(id); });
+    return (e.product_ids || []).some(function (id) { return !!findProduct(id); });
   });
 }
 
@@ -855,7 +855,7 @@ function collectionCampaignSale(c) {
   if (!m) return null;                       /* an edit, view-all, or nothing */
   if (catalogue.status !== 'ready') return null;
 
-  var collection = findCollectionBySlug(decodeURIComponent(m[1]));
+  var collection = findCollectionBySlug(safeDecode(m[1]));
   if (!collection) return null;
 
   var eligible = PRODUCTS.filter(function (p) { return inCollection(p, collection); });
@@ -999,18 +999,12 @@ function findEditBySlug(slug) {
   })[0] || null;
 }
 
-function findProductById(id) {
-  if (blank(id)) return null;
-  return PRODUCTS.filter(function (p) { return p.id === id; })[0] || null;
-}
-
-/* Newest first. website_published_at is when Saima put it on the site, which is
-   what "new" means to a visitor; created_at is the fallback for a piece that
-   predates the column. */
+/* Newest first, by when Saima put it on the site — which is what "new" means to
+   a visitor. */
 function newestFirst(products) {
   return products.slice().sort(function (a, b) {
-    var av = a.publishedAt || a.createdAt || '';
-    var bv = b.publishedAt || b.createdAt || '';
+    var av = a.publishedAt || '';
+    var bv = b.publishedAt || '';
     return av < bv ? 1 : av > bv ? -1 : 0;
   });
 }
@@ -1031,7 +1025,7 @@ function featuredEditProducts(cfg) {
       ? newestFirst(PRODUCTS.filter(function (p) { return inCollection(p, collection); }))
       : [];
   } else if (cfg.source_type === 'products') {
-    out = (cfg.product_ids || []).map(findProductById).filter(Boolean);
+    out = (cfg.product_ids || []).map(findProduct).filter(Boolean);
   } else {
     out = newestFirst(PRODUCTS);
   }
@@ -1292,11 +1286,9 @@ var SEEN_RAIL = { track: 'seen-track', prev: 'seen-prev', next: 'seen-next',
  * at every width, so their flat `300px` stays true. A rail divides the content
  * width by a fixed count instead, so its terms have to be arithmetic.
  *
- * Derived from .rail-track: --pad is clamp(20px,5vw,84px) either side, and the
- * track is 2 across with a 10px gap to 640, 3 across with 14px to 1100, then 4
- * across with 18px. Above 1680 the padding is clamped, so the last term is a
- * different line rather than the same one continued. Each was checked against
- * the measured width and lands within a pixel.
+ * Derived from .rail-track: --pad is 5vw either side, and the track is 2 across
+ * with a 10px gap to 640, 3 across with 14px to 1100, then 4 across with 18px.
+ * Above 1555 the content stops at 1400px, so a card stops growing with it.
  *
  * A rail card is also the smallest place a garment is shown at any size, and
  * that turns out to matter. At around 1100px the card is 234px wide, and a
@@ -1313,11 +1305,10 @@ var SEEN_RAIL = { track: 'seen-track', prev: 'seen-prev', next: 'seen-next',
  * keep the honest figure — a small card on a small screen is where the smallest
  * rendition genuinely belongs, and it is the connection least able to afford
  * otherwise. */
-var RAIL_QUALITY_BIAS = 1.25;
 var RAIL_SIZES = '(max-width:640px) calc(45vw - 5px), '
   + '(max-width:1100px) calc(37.5vw - 11.66px), '
-  + '(max-width:1680px) calc(28.125vw - 16.875px), '
-  + 'calc(31.25vw - 69.375px)';
+  + '(max-width:1555px) calc(28.125vw - 16.875px), '
+  + '421px';
 
 /* The most cards that can be on screen at once, across every breakpoint. Used
    only to decide how many to load eagerly before layout exists to measure. */
@@ -1346,7 +1337,7 @@ function markResolved(img, ok) {
   var shot = img.parentNode;
   if (!shot) return;
   img.dataset.resolved = '1';
-  shot.classList.remove('is-waiting');
+  shot.classList.remove('is-waiting', 'is-failed');
   /* Loaded: the garment crossfades up over the placeholder. Failed: the image
      is taken out of the picture entirely rather than left to draw the
      browser's broken-file icon, and the feather stays where it was. */
@@ -1374,7 +1365,12 @@ function watchRailImages(track) {
       return;
     }
     img.addEventListener('load', function () { markResolved(img, true); });
-    img.addEventListener('error', function () { markResolved(img, false); });
+    img.addEventListener('error', function () {
+      /* The page-wide listener has already set this one loading again from its
+         next source, so nothing is settled yet. */
+      if (img.dataset.retrying) { delete img.dataset.retrying; return; }
+      markResolved(img, false);
+    });
   });
 }
 
@@ -1463,6 +1459,12 @@ function renderCustomerLooks() {
 }
 
 function renderHomeSections() {
+  /* What belongs here is decided by the settings and filled from the catalogue.
+     Drawing on the strength of one alone puts up a section the other is about
+     to take down, and fetches its photographs for nothing. */
+  if (homepageState === 'loading' || catalogue.status === 'loading') return;
+  byId('view-home').removeAttribute('data-home');
+
   var edit = homepageBlock('featured_edit');
   var arrivalsCfg = homepageBlock('new_arrivals');
 
@@ -1506,7 +1508,7 @@ function renderHomeSections() {
   var arrivals = [];
   if (arrivalsCfg && arrivalsCfg.show !== false) {
     if (arrivalsCfg.product_ids) {
-      arrivals = arrivalsCfg.product_ids.map(findProductById).filter(Boolean);
+      arrivals = arrivalsCfg.product_ids.map(findProduct).filter(Boolean);
     } else {
       var shown = {};
       if (arrivalsCfg.exclude_featured !== false) {
@@ -1550,6 +1552,8 @@ function activateDefaultHero() {
 
   video.dataset.activated = '1';
   if (video.dataset.poster) video.setAttribute('poster', video.dataset.poster);
+  /* It would only ever be paused, and it is twenty megabytes. */
+  if (reducedMotion()) return;
   video.setAttribute('preload', 'auto');
   video.setAttribute('autoplay', '');
 
@@ -1596,7 +1600,9 @@ function captureHeroDefaults() {
  * editorial pace, and none at all for anyone who has asked for reduced motion.
  * ------------------------------------------------------------------------- */
 var HERO_INTERVAL = 5000;
-var hero = { slides: [], index: 0, timer: null, bound: false };
+var hero = { slides: [], index: 0, timer: null, bound: false,
+  /* held: a pointer or the keyboard is on it. paused: someone pressed pause. */
+  held: false, paused: false, copyHTML: null, mediaHTML: null };
 
 function reducedMotion() {
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1622,7 +1628,9 @@ function heroStopTimer() {
 function heroStartTimer() {
   heroStopTimer();
   if (hero.slides.length < 2 || reducedMotion()) return;
-  if (document.hidden) return;
+  /* Only while someone can see it. It used to go on changing the page's colours
+     underneath whichever other view the visitor had moved to. */
+  if (document.hidden || state.view !== 'home' || hero.held || hero.paused) return;
   hero.timer = setInterval(function () { heroGo(hero.index + 1, false); }, HERO_INTERVAL);
 }
 
@@ -1743,6 +1751,8 @@ function campaignSlideHTML(c, i) {
  * tracks are separate subtrees now and an element cannot be in both. The one
  * the breakpoint does not want is display:none, so it is out of the tab order
  * and out of the accessibility tree rather than merely invisible. */
+var CAMPAIGN_SIZES = '(max-width:899px) 100vw, 47vw';
+
 function campaignMediaSlideHTML(c, i) {
   if (!hasArtwork(c)) return '<div class="hero-mslide" data-slide="' + i + '"></div>';
 
@@ -1753,9 +1763,9 @@ function campaignMediaSlideHTML(c, i) {
        campaign's film would be several downloads for one hero. */
     ? (c.media_poster_url
       ? '<img src="' + esc(c.media_poster_url) + '" alt="" loading="lazy" decoding="async">' : '')
-    : '<img src="' + esc(c.media_url) + '" alt="' + esc(label) + '"'
-      + (i === 0 ? ' loading="eager" fetchpriority="high"' : ' loading="lazy"')
-      + ' decoding="async">';
+    : imgHTML({ src: c.media_url, alt: label, optimized: optimizedSrcset(c.media_url) },
+      CAMPAIGN_SIZES,
+      (i === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"') + ' decoding="async"');
 
   return '<div class="hero-mslide" data-slide="' + i + '">'
     + '<a class="hero-media" href="' + esc(href) + '" aria-label="' + esc(label) + '"'
@@ -1780,8 +1790,13 @@ function heroTracks() {
 function renderCampaignTrack(list) {
   var copy = byId('campaign-track');
   var media = byId('campaign-media-track');
-  if (copy) copy.innerHTML = list.map(campaignSlideHTML).join('');
-  if (media) media.innerHTML = list.map(campaignMediaSlideHTML).join('');
+  /* Each only when it has something new to say. The catalogue arriving after the
+     settings can add a sale badge to the words; it says nothing about the
+     pictures, and rebuilding those would blink the hero. */
+  var words = list.map(campaignSlideHTML).join('');
+  var pictures = list.map(campaignMediaSlideHTML).join('');
+  if (copy && hero.copyHTML !== words) { copy.innerHTML = words; hero.copyHTML = words; }
+  if (media && hero.mediaHTML !== pictures) { media.innerHTML = pictures; hero.mediaHTML = pictures; }
 
   heroTracks().forEach(function (track) {
     track.style.width = (list.length * 100) + '%';
@@ -1832,6 +1847,8 @@ function syncSlideVideo() {
     var c = hero.slides[i];
     var existing = slide.querySelector('video');
     if (!c || c.media_type !== 'video' || !hasArtwork(c)) return;
+    /* A still frame is what was asked for, where there is one to show. */
+    if (reducedMotion() && c.media_poster_url) return;
     var holder = slide.querySelector('.hero-media');
     if (!holder) return;
     if (i === hero.index) {
@@ -1863,19 +1880,31 @@ function slideTo(index) {
 
 function renderHeroDots() {
   var dots = byId('hero-dots');
-  if (!dots) return;
+  var controls = byId('hero-controls');
+  if (!dots || !controls) return;
   var many = hero.slides.length > 1;
-  dots.classList.toggle('hidden', !many);
+  controls.classList.toggle('hidden', !many);
   if (!many) { dots.innerHTML = ''; return; }
 
-  dots.innerHTML = hero.slides.map(function (c, i) {
-    var on = i === hero.index;
-    return '<button class="hero-dot" type="button" role="tab"'
-      + ' aria-selected="' + (on ? 'true' : 'false') + '"'
-      + ' tabindex="' + (on ? '0' : '-1') + '"'
-      + ' data-hero-dot="' + i + '"'
-      + ' aria-label="Go to campaign ' + (i + 1) + '"></button>';
-  }).join('');
+  /* Built when the number of campaigns changes and only marked after that, so a
+     dot someone has tabbed to is still there after the hero moves. */
+  if (dots.children.length !== hero.slides.length) {
+    dots.innerHTML = hero.slides.map(function (c, i) {
+      return '<button class="hero-dot" type="button" role="tab" data-hero-dot="' + i + '"'
+        + ' aria-label="Go to campaign ' + (i + 1) + '"></button>';
+    }).join('');
+  }
+  Array.prototype.forEach.call(dots.children, function (dot, i) {
+    dot.setAttribute('aria-selected', String(i === hero.index));
+    dot.setAttribute('tabindex', i === hero.index ? '0' : '-1');
+  });
+
+  /* Nothing moves for a visitor who has asked for less motion, so there is
+     nothing to pause. */
+  var pause = byId('hero-pause');
+  pause.classList.toggle('hidden', reducedMotion());
+  pause.dataset.paused = String(hero.paused);
+  pause.setAttribute('aria-label', hero.paused ? 'Resume the campaigns' : 'Pause the campaigns');
 }
 
 function heroGo(index, manual) {
@@ -1920,8 +1949,28 @@ function bindHero() {
     });
   }
 
+  byId('hero-pause').addEventListener('click', function () {
+    hero.paused = !hero.paused;
+    renderHeroDots();
+    heroStartTimer();
+  });
+
   var slot = $('.hero');
   if (slot) {
+    /* It does not move on while someone is on it. A touch is not a hover — see
+       the same distinction in bindRail. */
+    var hold = function () { hero.held = true; heroStopTimer(); };
+    var release = function () { hero.held = false; heroStartTimer(); };
+    slot.addEventListener('pointerenter', function (e) { if (e.pointerType !== 'touch') hold(); });
+    slot.addEventListener('pointerleave', function (e) { if (e.pointerType !== 'touch') release(); });
+    slot.addEventListener('focusin', function (e) {
+      if (!e.target.matches || e.target.matches(':focus-visible')) hold();
+    });
+    slot.addEventListener('focusout', function (e) {
+      if (e.relatedTarget && slot.contains(e.relatedTarget)) return;
+      release();
+    });
+
     var x0 = null, y0 = null;
     slot.addEventListener('touchstart', function (e) {
       if (hero.slides.length < 2) return;
@@ -1984,7 +2033,7 @@ function renderCampaign() {
     if (copy) copy.classList.remove('hidden');
     if (heroSlot) heroSlot.classList.remove('hidden');
     renderHeroDots();
-    paintCampaign(null, false);
+    paintDefaultHero();
     return;
   }
 
@@ -1995,8 +2044,6 @@ function renderCampaign() {
   if (copy) copy.classList.add('hidden');
   if (heroSlot) heroSlot.classList.add('hidden');
   if (camp) camp.classList.remove('hidden');
-  document.body.setAttribute('data-theme',
-    (list[hero.index] && list[hero.index].theme) || 'default');
   renderCampaignTrack(list);
   slideTo(hero.index);
   syncSlideFocus();
@@ -2007,156 +2054,27 @@ function renderCampaign() {
   heroStartTimer();
 }
 
-/* Paints one campaign, or the default hero when given none. Everything that
-   used to be the body of renderCampaign, unchanged in what it does to a single
-   campaign — the carousel only decides which one is handed here. */
-function paintCampaign(c, many) {
+/* The site's own hero, for when no campaign is running — including after one has
+   been switched off, so whatever it replaced is put back first. */
+function paintDefaultHero() {
   var heroSlot = $('.hero-film');
-  var row0 = $('.hero-copy .btnrow');
-
-  document.body.setAttribute('data-theme', (c && c.theme) || 'default');
-
-  if (!c) {
-    /* Settled: this hero is the one. Now the film is worth its bytes. */
-    if (heroSlot) {
-      heroSlot.setAttribute('data-hero', 'default');
-      /* A campaign may have replaced the film earlier in this page's life —
-         after a settings change, or on the way back from a slide. Put the
-         editorial hero's own markup back before asking it to play. */
-      if (HERO_DEFAULTS && !byId('hero-video')) heroSlot.innerHTML = HERO_DEFAULTS.film;
-    }
-    if (HERO_DEFAULTS) {
-      var h = byId('hero-heading');
-      if (h) h.innerHTML = HERO_DEFAULTS.heading;
-      var l0 = $('.hero-copy .lede');
-      if (l0) l0.textContent = HERO_DEFAULTS.lede;
-    }
-    activateDefaultHero();
-    if (row0 && HERO_BTNROW !== null) {
-      row0.innerHTML = HERO_BTNROW;
-      row0.classList.remove('hidden');
-    }
-    return;
-  }
-
   if (heroSlot) {
-    heroSlot.setAttribute('data-hero', 'campaign');
-    /* The crossfade. Removed and re-added so the animation restarts on every
-       slide; skipped entirely under reduced motion, where the swap is instant. */
-    if (many && !reducedMotion()) {
-      heroSlot.classList.remove('hero-fade');
-      /* Reading offsetWidth is what makes the removal take effect before the
-         class goes back on — without it the two changes coalesce and nothing
-         animates. */
-      void heroSlot.offsetWidth;
-      heroSlot.classList.add('hero-fade');
-    }
+    heroSlot.setAttribute('data-hero', 'default');
+    if (HERO_DEFAULTS && !byId('hero-video')) heroSlot.innerHTML = HERO_DEFAULTS.film;
   }
-
-  byId('hero-heading').innerHTML = blank(c.heading)
-    ? (HERO_DEFAULTS ? HERO_DEFAULTS.heading : '') : esc(c.heading);
-  var lede = $('.hero-copy .lede');
-  if (lede) {
-    lede.textContent = blank(c.subheading)
-      ? (HERO_DEFAULTS ? HERO_DEFAULTS.lede : '') : c.subheading;
+  if (HERO_DEFAULTS) {
+    var h = byId('hero-heading');
+    if (h) h.innerHTML = HERO_DEFAULTS.heading;
+    var lede = $('.hero-copy .lede');
+    if (lede) lede.textContent = HERO_DEFAULTS.lede;
   }
-
-  /* A configured campaign owns the hero's call to action completely, including
-     the decision to have none at all. The two buttons in the markup belong to
-     the unconfigured homepage: they are a fallback, not a floor. Gating this on
-     the campaign rather than on its CTA is the whole point — with `none` chosen
-     deliberately, an empty row is the answer, and leaving "View the collection"
-     standing would be the site overriding Saima.
-
-     The row is emptied and hidden rather than left in place, because .hero-copy
-     is a flex column with a 30px gap and an empty child still takes one. */
-  /* Where the campaign's one call to action lives.
- *
- * A configured campaign has exactly zero or one — the contract carries a single
- * cta_label and a single destination, so there is no second button to place and
- * none is invented here.
- *
- * On a wide screen it belongs with the words, in the copy column beside the
- * image. On a phone the two columns wrap and the copy becomes a cream slab
- * sitting above the photograph, which reads as a banner bolted on top of a
- * campaign rather than part of one. So on a phone the button moves onto the
- * image itself, bottom left, over the same gradient the film caption already
- * uses — one editorial module instead of two stacked blocks.
- *
- * One element either way. Rendering it twice and hiding one would duplicate an
- * id, put a phantom link in the accessibility tree, and give analytics two
- * things to count later.
- */
-function campaignCtaOnImage() {
-  return !!(window.matchMedia && window.matchMedia('(max-width:899px)').matches);
-}
-
-function placeCampaignCta(c) {
+  /* Settled: this hero is the one. Now the film is worth its bytes. */
+  activateDefaultHero();
   var row = $('.hero-copy .btnrow');
-  var slot = $('.hero-film');
-  var overlay = slot ? slot.querySelector('.campaign-overlay') : null;
-  var caption = slot ? slot.querySelector('.film-tag') : null;
-
-  if (overlay) overlay.parentNode.removeChild(overlay);
-
-  /* The campaign owns the row whether or not it has anything to put in it —
-     see the note above renderCampaign. */
-  if (row) { row.innerHTML = ''; row.classList.add('hidden'); }
-  if (caption) caption.classList.remove('hidden');
-
-  if (!c.cta) return;
-
-  var link = '<a class="pill pill-over" id="campaign-cta" href="' + esc(c.cta.href) + '">'
-    + esc(c.cta.label) + '</a>';
-
-  if (campaignCtaOnImage() && slot) {
-    slot.insertAdjacentHTML('beforeend', '<div class="campaign-overlay">' + link + '</div>');
-    /* The legacy caption sits in exactly this corner. Two things bottom-left
-       is a collision, and the campaign is the one that was asked for. */
-    if (caption) caption.classList.add('hidden');
-    return;
-  }
-
-  if (row) {
-    row.innerHTML = '<a class="pill pill-dark" id="campaign-cta" href="' + esc(c.cta.href) + '">'
-      + esc(c.cta.label) + '</a>';
+  if (row && HERO_BTNROW !== null) {
+    row.innerHTML = HERO_BTNROW;
     row.classList.remove('hidden');
   }
-}
-
-/* One file, no responsive renditions — campaign media is app-managed and
-     arrives as a single public URL. The film keeps the behaviour the Roselle
-     one has: muted, inline, its own taps, never wrapped in a link.
-
-     Only the slide on screen has media in the document. That is what keeps a
-     hero of four films from being four downloads: the previous slide's video
-     element is gone before the next one is created, so the browser is never
-     asked for more than the campaign currently showing. */
-  var slot = $('.hero-film');
-  if (slot) {
-    if (c.media_url) {
-      var caption = slot.querySelector('.film-tag');
-      var media = c.media_type === 'video'
-        ? '<video id="hero-video"' + (c.media_poster_url ? ' poster="' + esc(c.media_poster_url) + '"' : '')
-          + ' autoplay muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback'
-          + ' aria-label="' + esc(c.heading || 'Campaign film') + '">'
-          + '<source src="' + esc(c.media_url) + '" type="video/mp4"></video>'
-        : '<img class="campaign-img" src="' + esc(c.media_url) + '" alt="' + esc(c.heading || '') + '">';
-      slot.innerHTML = media + (c.cta ? '' : (caption ? caption.outerHTML : ''));
-      setupHeroFilm();
-    } else if (HERO_DEFAULTS) {
-      /* A campaign with words but no picture. The editorial hero comes back
-         under it rather than the previous slide's film staying put. */
-      slot.innerHTML = HERO_DEFAULTS.film;
-      var back = byId('hero-video');
-      if (back) delete back.dataset.activated;
-      activateDefaultHero();
-    }
-  }
-
-  /* Last, because swapping the media above rewrites the very slot this places
-     the button into. */
-  placeCampaignCta(c);
 }
 
 /* Every published piece currently reduced. Publication is decided upstream —
@@ -2190,22 +2108,93 @@ function salePageCopy(shown) {
   };
 }
 
-function renderGrids() {
-  renderHero();
-  renderCampaign();
+/* ---------------------------------------------------------------------------
+ * Drawing only what is on screen.
+ *
+ * Every view shares one document, and a photograph in a hidden view is still
+ * downloaded. So the homepage is drawn when someone is on the homepage and the
+ * listing when they are on a listing: a visitor who follows a link to one piece
+ * is not made to pay for a page they never opened.
+ * ------------------------------------------------------------------------- */
+
+/* The header, which every view has. */
+function renderNav() {
   renderEditsNav();
   renderSaleNav();
-  renderSaleEdit();
-  applySectionOrder();
   renderCollectionNav();
-  renderHomeSections();
+  /* The season colours the whole site, so it is set here rather than by the
+     hero that happens to carry it. */
+  var c = activeCampaigns();
+  document.body.setAttribute('data-theme',
+    (c[hero.index] || c[0] || {}).theme || 'default');
+}
 
+/* Drawn once per change of data, not once per visit: coming back to it finds
+   the photographs already there. */
+var homeStale = true;
+
+function renderHome() {
+  if (homeStale) {
+    homeStale = false;
+    renderCampaign();
+    renderSaleEdit();
+    applySectionOrder();
+    renderHomeSections();
+  }
+  /* Neither can be judged while hidden: a rail with no width looks like one
+     with nothing to scroll, and a hero nobody can see does not advance. */
+  railSyncArrows(ARRIVALS_RAIL);
+  railSyncArrows(SEEN_RAIL);
+  syncSlideFocus();
+  heroStartTimer();
+}
+
+function renderView() {
+  if (state.view === 'home') renderHome();
+  else heroStopTimer();
+  if (state.view === 'collection') renderListing();
+  if (state.view === 'product') renderProduct();
+  renderTitle();
+}
+
+/* The catalogue or the settings have answered. Whatever is on screen is redrawn
+   where it stands — not routed to again, which would put someone who has already
+   started reading back at the top. */
+function dataChanged() {
+  homeStale = true;
+  renderNav();
+  renderView();
+  renderBag();
+  restoreScrollIfOwed();
+  /* A piece opened by its own link could not be named until now. */
+  reportRoute();
+}
+
+/* What the tab, the history menu and a screen reader call this page. */
+var SITE_TITLE = document.title;
+
+function renderTitle() {
+  var name = '';
+  if (state.view === 'product') {
+    var p = findProductBySlug(state.slug);
+    name = p ? p.name : '';
+  } else if (state.view === 'collection') name = byId('collection-title').textContent;
+  else if (state.view === 'inquiry') name = state.sent ? 'Thank you' : 'Your inquiry';
+  else if (state.view === 'story') name = 'Our Story';
+  else if (state.view === 'privacy') name = 'Privacy & Cookies';
+  document.title = blank(name) ? SITE_TITLE : name + ' — Meraki by Saima';
+}
+
+function renderListing() {
   var collection = state.collection ? findCollectionBySlug(state.collection) : null;
   var edit = state.edit ? findEditBySlug(state.edit) : null;
-  /* Only once the catalogue has actually arrived: while it is loading every
-     slug looks unresolvable, and flashing "not found" at someone whose page is
-     still loading would be a lie. */
-  var missing = catalogue.status === 'ready'
+  /* Only once the answer has actually arrived: until then every slug looks
+     unresolvable, and flashing "not found" at someone whose page is still
+     loading would be a lie. Collections come with the catalogue and edits with
+     the settings, so each waits for its own. */
+  var waiting = catalogue.status === 'loading' || (!!state.edit && homepageState === 'loading');
+  var failed = catalogue.status === 'error' || (!!state.edit && homepageState === 'error');
+  var missing = !waiting && !failed
     && ((!!state.collection && !collection) || (!!state.edit && !edit));
 
   var onSale = state.sale ? saleProducts() : null;
@@ -2236,20 +2225,31 @@ function renderGrids() {
     /* Every public piece assigned to the edit, in the app's order. A piece that
        is no longer published simply is not found — the edit shortens rather
        than showing a gap, and no count caps an edit page. */
-    : edit ? (edit.product_ids || []).map(findProductById).filter(Boolean)
+    : edit ? (edit.product_ids || []).map(findProduct).filter(Boolean)
     : PRODUCTS.filter(function (p) {
         return inCollection(p, collection) && matchesFilter(p, state.filter);
       });
-  byId('filters').classList.toggle('hidden', missing || !!edit || !!onSale);
-  byId('collection-grid').innerHTML = shown.map(function (p) { return cardHTML(p); }).join('');
+  byId('filters').classList.toggle('hidden', missing || !!state.edit || !!onSale);
+  /* Four across leaves these numbers with one or two pieces stranded on a row
+     of their own; three divides them evenly, or nearly. */
+  var three = [3, 5, 6, 9].indexOf(shown.length) !== -1;
+  byId('collection-grid').classList.toggle('grid-3', three);
+  byId('collection-grid').innerHTML = waiting || failed ? ''
+    : shown.map(function (p) { return cardHTML(p, false, three ? CARD_SIZES_3 : null); }).join('');
+  byId('collection-retry').classList.toggle('hidden', !failed);
+  /* A page with nothing on it still has to lead somewhere. */
+  byId('collection-onward').classList.toggle('hidden',
+    waiting || failed || missing || shown.length > 0);
   byId('collection-count').textContent =
     missing ? ''
-    : catalogue.status === 'loading' ? 'Loading the collection…'
-    : catalogue.status === 'error' ? 'We couldn’t load the collection. Please try again.'
+    : waiting ? 'Loading the collection…'
+    : failed ? 'We couldn’t load the collection.'
     /* A sale page with nothing on it is a real state — a link kept from a
        campaign that has ended, or one followed a minute too late. It says so
        plainly rather than counting to zero, and the way on is the catalogue. */
     : (onSale && !shown.length) ? 'Nothing is reduced just now. The collection is all here.'
+    : (!shown.length && state.filter === 'ready') ? 'Nothing here is ready to ship just now.'
+    : !shown.length ? 'Nothing here just now.'
     : collectionCount(shown.length);
   Array.prototype.forEach.call(byId('filters').children, function (b) {
     b.setAttribute('aria-pressed', String(b.dataset.filter === state.filter));
@@ -2311,12 +2311,13 @@ function backTarget(p) {
     if (hash === 'collection') return { href: '#/collection', label: 'Collection' };
     if (hash === 'ready') return { href: '#/ready', label: 'Ready Now' };
     if (hash === 'made-to-order') return { href: '#/made-to-order', label: 'Made to Order' };
+    if (hash === 'sale') return { href: '#/sale', label: 'Sale' };
     if (hash.indexOf('collection/') === 0) {
-      var c = findCollectionBySlug(decodeURIComponent(hash.slice(11)));
+      var c = findCollectionBySlug(safeDecode(hash.slice(11)));
       if (c) return { href: '#/collection/' + c.slug, label: c.name };
     }
     if (hash.indexOf('edit/') === 0) {
-      var e = findEditBySlug(decodeURIComponent(hash.slice(5)));
+      var e = findEditBySlug(safeDecode(hash.slice(5)));
       if (e) return { href: '#/edit/' + e.slug, label: e.title };
     }
   }
@@ -2352,12 +2353,13 @@ function renderProduct() {
   var stateEl = byId('pdp-state');
   var pdp = $('#view-product .pdp');
   var also = $('#view-product .also');
+  byId('pdp-retry').classList.toggle('hidden', !!p || catalogue.status !== 'error');
+  byId('pdp-missing').classList.toggle('hidden', !!p || catalogue.status !== 'ready');
   if (!p) {
     stateEl.textContent =
-      catalogue.status === 'ready' ? 'We couldn’t find that piece.'
-      : catalogue.status === 'error' ? 'We couldn’t load this piece. Please try again.'
-      : 'Loading…';
-    stateEl.classList.remove('hidden');
+      catalogue.status === 'error' ? 'We couldn’t load this piece.'
+      : catalogue.status === 'loading' ? 'Loading…' : '';
+    stateEl.classList.toggle('hidden', catalogue.status === 'ready');
     pdp.classList.add('hidden');
     also.classList.add('hidden');
     byId('pdp-seen').classList.add('hidden');
@@ -2390,20 +2392,26 @@ function renderProduct() {
   pdpRender += 1;
 
   var hero = byId('pdp-hero');
-  var shot = shots[state.shot];
+  /* A piece can be published before its photographs are. It keeps its page; the
+     frame is simply empty. */
+  var shot = shots[state.shot] || { src: '', alt: '' };
 
   hero.dataset.render = String(pdpRender);
   /* The previous product may have spent its one fallback. This one starts
      with its own. */
-  delete hero.dataset.srcsetRetried;
+  delete hero.dataset.retrying;
 
   /* srcset before src, and this order is load-bearing. Assigning src runs the
      selection algorithm immediately, and if the previous product's srcset were
      still on the element the browser would pick a candidate from it — briefly
      fetching, and possibly showing, a photograph of a different garment. */
-  if (shot.srcset) { hero.srcset = shot.srcset; hero.sizes = '(max-width:900px) 100vw, 46vw'; }
+  hero.classList.toggle('hidden', !shot.src);
+  var heroSet = imageSrcset(shot);
+  if (heroSet && shot.srcset && shot.srcset !== heroSet) hero.dataset.renditions = shot.srcset;
+  else delete hero.dataset.renditions;
+  if (heroSet) { hero.sizes = '(max-width:699px) 92vw, (max-width:1340px) 46vw, 600px'; hero.srcset = heroSet; }
   else { hero.removeAttribute('srcset'); hero.removeAttribute('sizes'); }
-  hero.src = shot.src;
+  if (shot.src) hero.src = shot.src; else hero.removeAttribute('src');
   hero.alt = shot.alt;
   hero.setAttribute('aria-label', 'View ' + (p.name || 'this piece') + ' larger');
 
@@ -2549,6 +2557,16 @@ function loadBag() {
   } catch (e) { state.bag = []; }
 }
 
+/* The bag belongs to the browser, not to the tab. Each tab keeps its own copy to
+   draw from, so before one changes it the stored list is read again — otherwise
+   the last tab to save quietly discards whatever the others added.
+
+   Nothing stored is not the same as an empty bag: it is also what private mode
+   looks like, and there this tab's copy is the only one there is. */
+function syncBag() {
+  try { if (localStorage.getItem(BAG_KEY) !== null) loadBag(); } catch (e) { /* private mode */ }
+}
+
 /* A saved entry whose product is not in the catalogue is still shown and still
    removable — it is never dropped on the visitor's behalf. Which message it
    carries depends on whether the catalogue has finished loading. */
@@ -2667,8 +2685,7 @@ function renderBag() {
    request, not a source of truth. The id identifies the piece; everything
    descriptive is the server's to decide. */
 function inquiryPayload(form) {
-  return {
-    client_submission_id: submissionId(),
+  var contents = {
     customer: {
       name: form.name.value.trim(),
       phone: form.phone.value.trim(),
@@ -2686,15 +2703,27 @@ function inquiryPayload(form) {
       return { product_id: p ? p.id : b.id };
     })
   };
+  return {
+    client_submission_id: submissionId(contents),
+    customer: contents.customer,
+    items: contents.items
+  };
 }
 
 /* ---------- inquiry submission ---------- */
 
-/* One id per submission *attempt*, held across retries on purpose. If the
-   network drops after the server has committed, the customer's retry carries
-   the same id, the unique constraint catches it, and they get the original
-   inquiry back instead of a second one landing in Saima's inbox. Cleared only
-   once a submission has actually succeeded. */
+/* One id per inquiry, held across retries on purpose. If the network drops after
+   the server has committed, the customer's retry carries the same id, the unique
+   constraint catches it, and they get the original inquiry back instead of a
+   second one landing in Saima's inbox. Cleared only once a submission has
+   actually succeeded.
+
+   The same inquiry, though. A customer who corrects their phone number or adds a
+   piece before trying again is sending something different, and under the old id
+   the server would keep the first version and thank them for the second. So the
+   id is stored beside a fingerprint of what it was issued for, and changed
+   contents get an id of their own. The fingerprint is a one-way checksum: no
+   name, number or note is written to the browser. */
 var SUBMISSION_KEY = 'meraki.inquiry.submission';
 var currentSubmissionId = null;
 
@@ -2713,17 +2742,31 @@ function uuidv4() {
     '-' + h.slice(8, 10).join('') + '-' + h.slice(10, 16).join('');
 }
 
-function submissionId() {
+function fingerprint(text) {
+  var a = 5381, b = 52711;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    a = (a * 33 ^ c) >>> 0;
+    b = (b * 31 + c) >>> 0;
+  }
+  return a.toString(36) + b.toString(36);
+}
+
+function submissionId(contents) {
+  var print = fingerprint(JSON.stringify(contents));
   if (!currentSubmissionId) {
     /* Survives a reload mid-retry, so a customer who refreshes after a timeout
        still deduplicates against the attempt that may have landed. */
     try { currentSubmissionId = localStorage.getItem(SUBMISSION_KEY) || null; } catch (e) {}
-    if (!currentSubmissionId) {
-      currentSubmissionId = uuidv4();
-      try { localStorage.setItem(SUBMISSION_KEY, currentSubmissionId); } catch (e) {}
-    }
   }
-  return currentSubmissionId;
+  /* "id|fingerprint". */
+  var held = String(currentSubmissionId || '').split('|');
+  if (held[0] && held[1] === print) return held[0];
+
+  var id = uuidv4();
+  currentSubmissionId = id + '|' + print;
+  try { localStorage.setItem(SUBMISSION_KEY, currentSubmissionId); } catch (e) {}
+  return id;
 }
 
 function retireSubmissionId() {
@@ -2738,7 +2781,10 @@ function retireSubmissionId() {
    which is the one that counts. Returns '+1XXXXXXXXXX' or null. */
 function normalizeUsPhone(raw) {
   if (blank(raw)) return null;
-  var s = String(raw).trim();
+  /* A number pasted from a contact card or a web page brings its typography with
+     it: invisible direction marks, non-breaking hyphens, en dashes. */
+  var s = String(raw).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-').trim();
   if (s.length > 40) return null;
   if (/[a-z]/i.test(s)) return null;              /* letters, extensions */
   if (/[^0-9+()\-.\s]/.test(s)) return null;
@@ -2843,8 +2889,7 @@ var touchStart = null;
  * properly — the point is that it cannot be left holding photographs of a
  * garment that is no longer on screen. Safe to call when nothing is open. */
 function resetGallery() {
-  if (lightbox.open) closeLightbox();
-  else if (document.body.style.position === 'fixed') unlockPageScroll();   /* left locked somehow */
+  if (lightbox.open) closeLightbox(true);
 
   lightbox.shots = [];
   lightbox.index = 0;
@@ -2857,8 +2902,6 @@ function resetGallery() {
   byId('lb-count').textContent = '';
 }
 
-function lbEl(id) { return byId(id); }
-
 /* iOS ignores `overflow:hidden` on body often enough to be unreliable, so the
    page is pinned by position and put back exactly where it was on close. */
 function lockPageScroll() {
@@ -2870,36 +2913,28 @@ function lockPageScroll() {
   document.body.style.width = '100%';
 }
 
-function unlockPageScroll() {
+function unlockPageScroll(leaving) {
   document.body.style.position = '';
   document.body.style.top = '';
   document.body.style.left = '';
   document.body.style.right = '';
   document.body.style.width = '';
-  /* The stylesheet sets scroll-behavior:smooth, which makes this restore an
-     animation that races the layout coming back — the page lands somewhere
-     short of where it started. Putting someone back where they were is not a
-     journey, so it is done instantly and the preference is put back. */
-  var root = document.documentElement;
-  var prior = root.style.scrollBehavior;
-  root.style.scrollBehavior = 'auto';
+  /* Going to another page: where that one starts is the router's to say. */
+  if (leaving) return;
   /* Two goes on purpose. Un-fixing the body does not restore the document's
      full height synchronously, so the first scroll can still be clamped
      against the collapsed page; the second runs once layout has settled and
      lands exactly. Reading scrollHeight forces the reflow in between. */
   var y = lightbox.scrollY;
-  void root.scrollHeight;
+  void document.documentElement.scrollHeight;
   window.scrollTo(0, y);
-  requestAnimationFrame(function () {
-    window.scrollTo(0, y);
-    root.style.scrollBehavior = prior;
-  });
+  requestAnimationFrame(function () { if (!lightbox.open) window.scrollTo(0, y); });
 }
 
 function renderLightbox() {
   var shot = lightbox.shots[lightbox.index];
   if (!shot) return;
-  var img = lbEl('lb-img');
+  var img = byId('lb-img');
   /* The master, at full size. No srcset: a rendition is the wrong answer to
      "let me look closely". */
   img.removeAttribute('srcset');
@@ -2908,9 +2943,9 @@ function renderLightbox() {
   img.alt = shot.alt || '';
 
   var many = lightbox.shots.length > 1;
-  lbEl('lb-prev').classList.toggle('hidden', !many);
-  lbEl('lb-next').classList.toggle('hidden', !many);
-  lbEl('lb-count').textContent = many ? (lightbox.index + 1) + ' / ' + lightbox.shots.length : '';
+  byId('lb-prev').classList.toggle('hidden', !many);
+  byId('lb-next').classList.toggle('hidden', !many);
+  byId('lb-count').textContent = many ? (lightbox.index + 1) + ' / ' + lightbox.shots.length : '';
 }
 
 function openLightbox(shots, index, trigger) {
@@ -2925,17 +2960,19 @@ function openLightbox(shots, index, trigger) {
   renderLightbox();
   /* Focus lands on Close so the first key press does the obvious thing, and so
      focus is never left sitting behind the overlay. */
-  lbEl('lb-close').focus();
+  byId('lb-close').focus();
 }
 
-function closeLightbox() {
+function closeLightbox(leaving) {
   if (!lightbox.open) return;
   lightbox.open = false;
   byId('lightbox').classList.add('hidden');
   /* Release the master so a long browse does not hold every photograph open. */
-  lbEl('lb-img').removeAttribute('src');
-  unlockPageScroll();
-  if (lightbox.returnFocus && lightbox.returnFocus.focus) lightbox.returnFocus.focus();
+  byId('lb-img').removeAttribute('src');
+  unlockPageScroll(leaving === true);
+  if (leaving !== true && lightbox.returnFocus && lightbox.returnFocus.focus) {
+    lightbox.returnFocus.focus({ preventScroll: true });
+  }
   lightbox.returnFocus = null;
 }
 
@@ -2969,7 +3006,7 @@ byId('pdp-hero').addEventListener('keydown', function (e) {
   openLightbox(currentGalleryShots(), state.shot, byId('pdp-hero'));
 });
 
-byId('lb-close').addEventListener('click', closeLightbox);
+byId('lb-close').addEventListener('click', function () { closeLightbox(); });
 byId('lb-prev').addEventListener('click', function () { stepLightbox(-1); });
 byId('lb-next').addEventListener('click', function () { stepLightbox(1); });
 
@@ -2983,7 +3020,14 @@ document.addEventListener('keydown', function (e) {
   if (!lightbox.open) return;
   if (e.key === 'Escape') { closeLightbox(); return; }
   if (e.key === 'ArrowLeft') { stepLightbox(-1); return; }
-  if (e.key === 'ArrowRight') { stepLightbox(1); }
+  if (e.key === 'ArrowRight') { stepLightbox(1); return; }
+  if (e.key !== 'Tab') return;
+  /* It says it is modal, so the keyboard stays inside it. */
+  var stops = [byId('lb-close'), byId('lb-prev'), byId('lb-next')]
+    .filter(function (b) { return !b.classList.contains('hidden'); });
+  var at = stops.indexOf(document.activeElement);
+  e.preventDefault();
+  stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
 });
 
 /* Swipe between photographs. Deliberately crude: one axis, one threshold, and
@@ -3055,6 +3099,10 @@ function initMetaPixel() {
     }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     /* eslint-enable */
     if (typeof window.fbq !== 'function') return false;
+    /* Meta's script otherwise watches the history API and reports a PageView of
+       its own when it is used. The router uses it to remember where a visitor
+       was, which is not a visit, and reports every real one itself. */
+    window.fbq.disablePushState = true;
     window.fbq('init', META_PIXEL_ID);
     pixelReady = true;
   } catch (e) {
@@ -3081,7 +3129,7 @@ function trackMetaEvent(name, params) {
 /* The route as Meta should see it. The same hash the router already trusts —
    there is no second interpretation of where the visitor is. */
 function routeKey() {
-  return location.hash.replace(/^#\/?/, '') || 'home';
+  return currentRoute() || 'home';
 }
 
 /* What has already been reported for the navigation the visitor is on.
@@ -3319,6 +3367,7 @@ function oaiPageName(key) {
   if (key === 'collection') return 'Collection';
   if (key === 'ready') return 'Ready Now';
   if (key === 'made-to-order') return 'Made to Order';
+  if (key === 'sale') return 'Sale';
   if (key === 'inquiry') return 'Inquiry';
   if (key === 'privacy') return 'Privacy';
   if (key === 'story') return 'Our Story';
@@ -3357,21 +3406,39 @@ function showConsentBanner(show) {
   var el = byId('consent');
   if (!el) return;
   el.classList.toggle('hidden', !show);
+  /* The banner sits over the foot of the screen, which on a phone is where a
+     campaign's button is. The stylesheet lifts that button by this much. */
+  document.body.style.setProperty('--consent-h', show ? el.offsetHeight + 'px' : '0px');
+}
+
+/* Meta's own switch, beside our refusal to send. Its script is still on the page
+   after someone changes their mind, and events it raises by itself never pass
+   through trackMetaEvent. */
+function metaSetConsent(accepted) {
+  if (!pixelReady || typeof window.fbq !== 'function') return;
+  try { window.fbq('consent', accepted ? 'grant' : 'revoke'); } catch (e) { /* nothing owed */ }
 }
 
 function answerConsent(value) {
   saveConsent(value);
   showConsentBanner(false);
-  if (value === 'accepted') {
+  applyConsent();
+}
+
+/* What an answer means, however it arrived: from this tab's banner, or from
+   another tab's. */
+function applyConsent() {
+  if (consent === 'accepted') {
     /* Accepting on a product page owes them both events for where they already
        are, without making them navigate again to be counted. */
+    metaSetConsent(true);
     initMetaPixel();
     oaiSetConsent(true);
     reportRoute();
   } else {
     /* Declining after accepting: the pixel is told, and oaiMeasure refuses from
-       here whether or not it was ever listening. Meta is untouched — whatever a
-       previous accept dispatched has left, and trackMetaEvent simply refuses. */
+       here whether or not it was ever listening. */
+    metaSetConsent(false);
     oaiSetConsent(false);
   }
   /* Declining sends nothing and unsends nothing. Whatever a previous accept
@@ -3403,7 +3470,14 @@ function answerConsent(value) {
 var VIEWS = ['home', 'collection', 'product', 'inquiry', 'privacy', 'story'];
 
 function show(view) {
+  state.view = view;
   VIEWS.forEach(function (v) { byId('view-' + v).classList.toggle('hidden', v !== view); });
+}
+
+/* Where the visitor is, tidied: what a messaging app or an ad platform adds to
+   the end of a link — a query, a stray slash — is not part of the address. */
+function currentRoute() {
+  return location.hash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '');
 }
 
 /* ---------------------------------------------------------------------------
@@ -3432,6 +3506,11 @@ function isListingRoute(hash) {
 
 /* The last listing this visit passed through. Null on a page opened cold. */
 var lastListing = null;
+/* Whether that listing is the page being left right now, which is what puts it
+   directly underneath whatever is opened next. */
+var leavingListing = false;
+/* What a piece being replaced by a related one hands on to it. */
+var carried = null;
 
 /* Written into the history entry rather than into the address.
  *
@@ -3457,9 +3536,71 @@ function stampHistory(patch) {
   } catch (e) { /* a browser that refuses state still routes perfectly well */ }
 }
 
-function onProductRoute() {
-  return location.hash.replace(/^#\/?/, '').indexOf('product/') === 0;
+/* ---------------------------------------------------------------------------
+ * Coming back to the same place.
+ *
+ * Every history entry is given a key, and the scroll position of each is kept
+ * under it, so back and forward land where the visitor was and a fresh link
+ * lands at the top. The browser would do this by itself for ordinary pages; it
+ * cannot here, because it restores before the view it is restoring has been
+ * drawn. Positions live in memory, and the latest is written into the entry
+ * itself so that a reload finds it.
+ * ------------------------------------------------------------------------- */
+var scrollMemory = {};
+var entryKey = null;
+var owedScroll = null;
+
+try { history.scrollRestoration = 'manual'; } catch (e) { /* the browser's own then */ }
+
+function pageScroll() {
+  return lightbox.open ? lightbox.scrollY : (window.scrollY || window.pageYOffset || 0);
 }
+
+function rememberScroll() { if (entryKey) scrollMemory[entryKey] = pageScroll(); }
+
+function entryState() {
+  return (history.state && typeof history.state === 'object') ? history.state : {};
+}
+
+/* Takes the entry the visitor has just arrived on. Returns the position it was
+   left at, or null for one that is new. */
+function adoptEntry() {
+  var s = entryState();
+  if (s.key) {
+    entryKey = s.key;
+    return typeof scrollMemory[s.key] === 'number' ? scrollMemory[s.key]
+      : typeof s.y === 'number' ? s.y : 0;
+  }
+  entryKey = uuidv4();
+  stampHistory({ key: entryKey });
+  return null;
+}
+
+/* Back on a listing whose pieces have not arrived there is nothing to scroll
+   through yet, so the remainder is owed until there is — unless the visitor has
+   moved in the meantime, in which case where they are is where they want to be. */
+function landAt(y) {
+  window.scrollTo(0, y);
+  owedScroll = catalogue.status === 'loading' && y > 0 ? { y: y, at: window.scrollY } : null;
+}
+
+function restoreScrollIfOwed() {
+  if (!owedScroll || catalogue.status === 'loading') return;
+  if (Math.abs(window.scrollY - owedScroll.at) < 4) window.scrollTo(0, owedScroll.y);
+  owedScroll = null;
+}
+
+/* Written once scrolling has settled rather than on the way out: a browser may
+   discard a change made to an entry while its page is being torn down. */
+var settle = null;
+window.addEventListener('scroll', function () {
+  if (settle) clearTimeout(settle);
+  settle = setTimeout(function () {
+    if (!lightbox.open && !owedScroll) stampHistory({ y: pageScroll() });
+  }, 400);
+}, { passive: true });
+
+function onProductRoute() { return currentRoute().indexOf('product/') === 0; }
 
 /* Looking at pieces is one excursion from the listing, and it occupies exactly
    one history entry however many pieces are looked at.
@@ -3470,34 +3611,34 @@ function onProductRoute() {
  * listing with a single piece above it, whatever the visitor does, and leaving
  * is one step back with nothing to count.
  *
- * Replacing loses the entry's stored state, which is why resolveReturn falls
- * back to the listing this visit last passed through: the excursion re-derives
- * its own origin on arrival and stamps it again.
+ * Replacing loses the entry's stored state, so where the excursion began is
+ * handed on in `carried` and stamped again on arrival.
  *
  * Not for a piece opened cold. There is no listing underneath it to collapse
  * back to, so following a related piece from a shared link pushes as any link
  * does and the browser's back button walks the pieces one by one. */
 function collapseIntoExcursion(href) {
   if (!state.inExcursion || !onProductRoute()) return false;
+  carried = { href: state.returnTo, over: true };
   location.replace(href);
   return true;
 }
 
 /* What this piece's back link should point at, in order of authority: what this
-   history entry already decided, then where the visitor came from, then
-   nothing — and renderProduct falls back to the piece's own collection.
+   history entry already decided, then what the piece it replaced handed on, then
+   where the visitor came from, then nothing — and renderProduct falls back to
+   the piece's own collection.
  *
  * `over` says the entry sits directly on top of that listing, which is the only
- * claim the back link needs: one step back and the visitor is where they were,
- * on the entry that already existed, with the scroll position the browser kept
- * for it. */
+ * claim the back link needs: one step back and the visitor is where they were.
+ * It is claimed only when it is known. A piece opened from a message has
+ * somebody else's page underneath it, and stepping back from there would take
+ * the visitor off the site. */
 function resolveReturn() {
-  var s = history.state;
-  if (s && typeof s === 'object' && typeof s.from === 'string' && s.from) {
-    return { href: s.from, over: s.over === true };
-  }
-  if (lastListing) return { href: lastListing, over: true };
-  return { href: null, over: false };
+  var s = entryState();
+  if (typeof s.over === 'boolean') return { href: s.from || null, over: s.over };
+  if (carried) return carried;
+  return { href: lastListing, over: leavingListing };
 }
 
 /* Leaving a piece by its own back link.
@@ -3513,32 +3654,60 @@ function resolveReturn() {
  * message or a bookmark — and the link then navigates as any link does. */
 function leaveByBackLink() {
   if (!state.inExcursion) return false;
+  /* One step, however many times it is pressed before the page has changed. */
+  state.inExcursion = false;
   history.back();
   return true;
 }
 
 /* The router proper is applyRoute; route() is what everything calls, so that
-   every path into a new view reports it exactly once. */
-function route() {
+   every path into a new view reports it exactly once.
+ *
+ * `again` is the visitor pressing a link to the page they are already on, which
+ * means "from the top". Nothing in the address changes, so no entry is made. */
+function route(again) {
+  if (lightbox.open) closeLightbox(true);
+  if (again !== true) again = false;
+
+  var left = again ? entryState().y : adoptEntry();
+  if (again) stampHistory({ filter: null });
   applyRoute();
+  carried = null;
+  leavingListing = isListingRoute(currentRoute());
+  renderView();
+  landAt(again || left === null ? 0 : left);
   reportRoute();
 }
 
+/* Moved to by the visitor rather than drawn for them on arrival: the reading
+   position goes with them, or a keyboard is left on a link that no longer
+   exists and a screen reader says nothing at all. */
+function focusView() {
+  var target = byId('view-' + state.view).querySelector('h1:not(.hidden)');
+  if (!target || !target.offsetParent) target = byId('main');
+  target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}
+
 function applyRoute() {
-  var hash = location.hash.replace(/^#\/?/, '');
+  var hash = currentRoute();
 
   /* Leaving the inquiry page retires the thank-you screen, so the next visit
-     starts a fresh inquiry rather than showing the old confirmation forever. */
-  if (hash !== 'inquiry') state.sent = false;
+     starts a fresh inquiry rather than showing the old confirmation forever —
+     unless it has not been seen yet, because the inquiry finished sending after
+     they had moved on. */
+  if (hash === 'inquiry') state.sentUnseen = false;
+  else if (!state.sentUnseen) state.sent = false;
 
   if (hash.indexOf('product/') === 0) {
-    state.slug = decodeURIComponent(hash.slice(8));
+    state.slug = safeDecode(hash.slice(8));
     state.size = null; state.shot = 0;
     var back = resolveReturn();
     state.returnTo = back.href;
     state.inExcursion = back.over;
-    if (back.href) stampHistory({ from: back.href, over: back.over });
-    renderProduct(); show('product'); window.scrollTo(0, 0); return;
+    stampHistory({ from: back.href || '', over: back.over });
+    show('product');
+    return;
   }
 
   /* Everything below is somewhere a piece can be returned to, so the last one
@@ -3546,64 +3715,54 @@ function applyRoute() {
      holds however the visitor arrived — a menu, a card, the back button, or an
      address typed in. */
   if (isListingRoute(hash)) lastListing = '#/' + hash;
-  /* Read by renderGrids below. Set here rather than in the branch, so every
-     path that reaches a listing agrees on whether this is the sale page. */
+
+  /* Each listing is one of these and only one. */
   state.sale = hash === 'sale';
   /* A curated edit. Deliberately its own route rather than a collection with
      a different name: an edit may draw from several collections or from none,
      and pointing its link at a collection page would show the wrong pieces. */
-  if (hash.indexOf('edit/') === 0) {
-    state.edit = decodeURIComponent(hash.slice(5));
-    state.collection = null;
-    state.filter = 'all';
-    renderGrids(); show('collection'); window.scrollTo(0, 0); return;
-  }
+  state.edit = hash.indexOf('edit/') === 0 ? safeDecode(hash.slice(5)) : null;
   /* A collection of its own. The slug is resolved against the live catalogue
-     in renderGrids(), which also handles one that no longer resolves. */
-  if (hash.indexOf('collection/') === 0) {
-    state.collection = decodeURIComponent(hash.slice(11));
-    state.edit = null;
-    state.filter = 'all';
-    renderGrids(); show('collection'); window.scrollTo(0, 0); return;
-  }
-  /* Every piece currently reduced, whichever campaign reduced it. One address,
-     never one per campaign: a campaign is renamed, rescheduled and deleted, and
-     a link printed in the world has to outlive all three. */
-  if (hash === 'sale') {
-    state.collection = null;
-    state.edit = null;
-    state.filter = 'all';
-    renderGrids(); show('collection'); window.scrollTo(0, 0); return;
-  }
-  if (hash === 'collection' || hash === 'ready' || hash === 'made-to-order') {
-    state.collection = null;
-    state.edit = null;
-    state.filter = hash === 'ready' ? 'ready' : (hash === 'made-to-order' ? 'mto' : 'all');
-    renderGrids(); show('collection'); window.scrollTo(0, 0); return;
+     in renderListing(), which also handles one that no longer resolves. */
+  state.collection = hash.indexOf('collection/') === 0 ? safeDecode(hash.slice(11)) : null;
+
+  if (state.sale || state.edit || state.collection
+      || hash === 'collection' || hash === 'ready' || hash === 'made-to-order') {
+    /* The address says which filter to begin with; the entry remembers one the
+       visitor chose since, so coming back from a piece does not undo it. */
+    state.filter = entryState().filter
+      || (hash === 'ready' ? 'ready' : hash === 'made-to-order' ? 'mto' : 'all');
+    show('collection');
+    return;
   }
   /* Reachable whatever the visitor decided, and whether or not they decided. */
-  if (hash === 'privacy') {
-    show('privacy'); window.scrollTo(0, 0); return;
-  }
+  if (hash === 'privacy') { show('privacy'); return; }
   if (hash === 'inquiry') {
     byId('inq-form-wrap').classList.toggle('hidden', state.sent);
     byId('inq-thanks').classList.toggle('hidden', !state.sent);
-    renderBag(); show('inquiry'); window.scrollTo(0, 0); return;
+    renderBag();
+    show('inquiry');
+    return;
   }
 
   /* Our Story has a page of its own now that the homepage band it used to
      scroll to has become the customer photographs. Same address as before, so
      the header link and any shared URL still land on the same words. */
-  if (hash === 'story') {
-    show('story'); window.scrollTo(0, 0); return;
-  }
+  if (hash === 'story') { show('story'); return; }
 
   show('home');
-  window.scrollTo(0, 0);
 }
+
 /* ---------- events (delegated) ---------- */
 document.addEventListener('click', function (e) {
   if (!e.target || !e.target.closest) return;
+
+  if (e.target.closest('#skip')) {
+    /* The router owns the hash, so this cannot be an ordinary #main link. */
+    e.preventDefault();
+    byId('main').focus();
+    return;
+  }
 
   /* The link out of a piece. It stays a real link — its address is correct, so
      a middle click, a modified click and a crawler all behave — and a plain
@@ -3625,8 +3784,23 @@ document.addEventListener('click', function (e) {
     if (collapseIntoExcursion(piece.getAttribute('href'))) { e.preventDefault(); return; }
   }
 
+  /* A link to the page already on screen changes no address, so the router would
+     never hear about it — and pressing the logo from halfway down the homepage,
+     or Ready Now after choosing another filter, would do nothing at all. */
+  var here = e.target.closest('a[href^="#/"], [data-nav]');
+  if (here && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    var to = (here.dataset.nav || here.getAttribute('href')).replace(/^#\/?/, '');
+    if (to === currentRoute()) { e.preventDefault(); route(true); return; }
+  }
+
   var nav = e.target.closest('[data-nav]');
   if (nav) { location.hash = nav.dataset.nav; return; }
+
+  if (e.target.closest('[data-retry]')) {
+    loadCatalogue();
+    if (homepageState === 'error') loadSettings();
+    return;
+  }
 
   /* A thumbnail chooses the photograph; it does not open the viewer.
      Doing both meant a visitor who only wanted to see another angle was put
@@ -3661,13 +3835,27 @@ document.addEventListener('click', function (e) {
   if (size) { state.size = size.dataset.size; renderProduct(); return; }
 
   var filt = e.target.closest('[data-filter]');
-  if (filt) { state.filter = filt.dataset.filter; renderGrids(); return; }
+  if (filt) {
+    state.filter = filt.dataset.filter;
+    stampHistory({ filter: state.filter });
+    renderListing();
+    return;
+  }
 
   var rm = e.target.closest('[data-remove]');
-  if (rm) { state.bag.splice(Number(rm.dataset.remove), 1); saveBag(); renderBag(); return; }
+  if (rm) {
+    var gone = state.bag[Number(rm.dataset.remove)];
+    syncBag();
+    state.bag = state.bag.filter(function (b) { return !gone || b.id !== gone.id; });
+    saveBag(); renderBag();
+    /* The button that was pressed no longer exists. */
+    byId('bag-label').focus();
+    return;
+  }
 
   if (e.target.closest('#pdp-add')) {
     var p = findProductBySlug(state.slug);
+    syncBag();
     if (!p || state.bag.some(function (b) { return b.id === p.id; })) return;
     /* A size is required only when one was actually offered. */
     var offered = SHOW_SIZE_SELECTION && p.sizes.length > 0;
@@ -3713,6 +3901,12 @@ function reportLead(id) {
   trackMetaEvent('Lead');
 }
 
+function unavailableMessage(id) {
+  var p = blank(id) ? null : findProduct(id);
+  return (p ? p.name + ' is' : 'One of these pieces is')
+    + ' no longer available. Please remove it and try again.';
+}
+
 /* The bag is cleared and the thank-you shown only after the server has
    confirmed. A failure leaves everything exactly as the customer left it —
    their looks, their typed answers — so retrying costs them nothing. */
@@ -3730,8 +3924,15 @@ byId('inquiry-form').addEventListener('submit', function (e) {
 
   var payload = inquiryPayload(form);
 
+  /* A connection that has gone quiet rather than failed would otherwise leave
+     "Sending…" up for good. Long enough for the endpoint's own limits, and safe
+     to give up on: the retry carries the same id. */
+  var controller = window.AbortController ? new AbortController() : null;
+  var giveUp = setTimeout(function () { if (controller) controller.abort(); }, 25000);
+
   fetch(INQUIRIES_ENDPOINT, {
     method: 'POST',
+    signal: controller ? controller.signal : undefined,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(payload)
   })
@@ -3743,21 +3944,39 @@ byId('inquiry-form').addEventListener('submit', function (e) {
     .then(function (r) {
       if (!r.ok || !r.data || r.data.ok !== true) throw r;
 
-      /* Confirmed saved. A duplicate is this same inquiry arriving twice — the
-         customer only enquired once, so Meta hears about it once. The id comes
-         from the payload rather than the global, which is retired just below. */
-      if (r.data.duplicate !== true) reportLead(payload.client_submission_id);
+      /* Confirmed saved. A duplicate means the first answer never reached this
+         browser, so nothing has been reported for this inquiry yet and it still
+         counts once. The id comes from the payload rather than the global,
+         which is retired just below. */
+      reportLead(payload.client_submission_id);
 
       /* Committed. Only now is anything thrown away — and the submission id is
          retired so the next inquiry starts a new one. */
       retireSubmissionId();
       state.sent = true;
-      state.bag = [];
+      /* What was sent, and only that. The visitor may have gone on browsing
+         while it was on its way and added something else. */
+      var sentIds = payload.items.map(function (i) { return i.product_id; });
+      syncBag();
+      state.bag = state.bag.filter(function (b) {
+        var p = findBagProduct(b.id);
+        return sentIds.indexOf(p ? p.id : b.id) === -1;
+      });
       saveBag();
       form.reset();
       clearFieldErrors();
       renderBag();
-      route();
+      if (state.view === 'inquiry') {
+        applyRoute();
+        renderTitle();
+        landAt(0);
+        focusView();
+      } else {
+        /* Not pulled away from whatever they are reading. The thank-you is
+           there when they next open the inquiry. */
+        state.sentUnseen = true;
+        if (state.view === 'product') renderProduct();
+      }
     })
     .catch(function (r) {
       /* The bag survives, the form keeps its values, and the same submission id
@@ -3769,7 +3988,7 @@ byId('inquiry-form').addEventListener('submit', function (e) {
         : code === 'name_required' ? 'Please tell us your name.'
         : (code === 'state_required' || code === 'invalid_state') ? 'Please choose your state.'
         : (code === 'preferred_size_required' || code === 'invalid_preferred_size') ? 'Please choose a preferred size.'
-        : code === 'product_unavailable' ? 'One of these pieces is no longer available. Please remove it and try again.'
+        : code === 'product_unavailable' ? unavailableMessage(r.data.product_id)
         : code === 'too_many_requests' ? 'That was a lot of tries at once. Please wait a moment and send again.'
         : 'We couldn\'t send your inquiry just now. Please try again in a moment.');
       if (code === 'invalid_phone') { setFieldError('phone', 'Enter a valid 10-digit U.S. phone number.'); focusField('phone'); }
@@ -3778,6 +3997,7 @@ byId('inquiry-form').addEventListener('submit', function (e) {
       if (code === 'preferred_size_required' || code === 'invalid_preferred_size') { setFieldError('preferred_size', 'Please choose a preferred size.'); focusField('preferred_size'); }
     })
     .then(function () {
+      clearTimeout(giveUp);
       submitting = false;
       setSubmitting(false);
     });
@@ -3795,8 +4015,20 @@ byId('inquiry-form').addEventListener('submit', function (e) {
 ['name', 'phone', 'email'].forEach(function (name) {
   var input = $('#inquiry-form [name="' + name + '"]');
   if (!input) return;
+  /* An error goes the moment it is put right, not when the field is left. Leaving
+     it is usually the press on the send button, and a message vanishing above
+     that button moves it out from under the press: nothing is sent and nothing
+     says why. */
+  input.addEventListener('input', function () {
+    if (input.getAttribute('aria-invalid') !== 'true') return;
+    var v = input.value;
+    var fine = name === 'phone' ? !!normalizeUsPhone(v)
+      : name === 'email' ? blank(v) || EMAIL_RE.test(v.trim().toLowerCase())
+      : !blank(v);
+    if (fine) setFieldError(name, '');
+  });
   input.addEventListener('blur', function () {
-    if (blank(input.value)) { if (name !== 'email') setFieldError(name, ''); return; }
+    if (blank(input.value)) return;
     if (name === 'phone' && !normalizeUsPhone(input.value)) {
       setFieldError('phone', 'Enter a valid 10-digit U.S. phone number.');
     } else if (name === 'email' && !EMAIL_RE.test(input.value.trim().toLowerCase())) {
@@ -3823,12 +4055,14 @@ function loadCatalogue() {
       var mapped = mapProducts(payload && payload.products);
       PRODUCTS.length = 0;
       PRODUCTS.push.apply(PRODUCTS, mapped);
-      setCatalogueState('ready');
-    })
-    .catch(function (err) {
+      return { status: 'ready' };
+    }, function (err) {
       PRODUCTS.length = 0;
-      setCatalogueState('error', err);
-    });
+      return { status: 'error', error: err };
+    })
+    /* Drawn after the outcome is settled, so a fault in drawing one piece is
+       never mistaken for the catalogue having failed to arrive. */
+    .then(function (r) { setCatalogueState(r.status, r.error); });
 }
 
 /* ---------- website settings ---------- */
@@ -3894,6 +4128,9 @@ function applySettings() {
   setSettingLine('footer-location', s.location);
   setSettingLine('pdp-size-note', sizeServiceNote());
   setSettingLine('inq-response-note', s.inquiry_response_note);
+  byId('inq-default-note').classList.toggle('hidden', !blank(s.inquiry_response_note));
+  setContactLink('legal-email-link', blank(s.contact_email) ? null : 'mailto:' + s.contact_email, s.contact_email);
+  byId('legal-email').classList.toggle('hidden', blank(s.contact_email));
 
   var contacts = [
     setContactLink('contact-whatsapp', whatsappHref(s.whatsapp), 'WhatsApp'),
@@ -3945,18 +4182,8 @@ function loadSettings() {
     })
     .then(function () {
       applySettings();
-      refreshViews();
+      dataChanged();
     });
-}
-
-/* Re-render what is already on screen without re-running the route. The
-   catalogue and the settings arrive independently and either can land after
-   the visitor has started reading; routing again here would scroll them back
-   to the top of the page mid-sentence. */
-function refreshViews() {
-  renderGrids();
-  if (state.slug) renderProduct();
-  renderBag();
 }
 
 /* Nobody should have to redeploy the site in January. */
@@ -3966,17 +4193,21 @@ function renderCopyrightYear() {
 }
 
 /* A candidate chosen from srcset that fails to load does NOT make the browser
-   fall back to src — the element just goes broken. Every image here has a valid
-   master in src, so one retry without srcset is the difference between a
-   question mark and the photograph.
+   fall back to src — the element just goes broken. So a failure steps down:
+   from the optimizer to the app's own renditions, and from any srcset at all to
+   the master, which every image here has in src.
  *
- * Retried once and only once, and nothing is swallowed: if the master fails too
- * the image stays visibly broken, which is a real failure worth seeing. Error
- * events do not bubble, so this listens in the capture phase. */
+ * One refusal from the optimizer is taken as an answer for the rest of the
+ * visit, so a page of photographs does not each find out separately.
+ *
+ * Nothing is swallowed: if the master fails too the image stays visibly broken,
+ * which is a real failure worth seeing. Error events do not bubble, so this
+ * listens in the capture phase. */
 document.addEventListener('error', function (e) {
   var img = e.target;
   if (!img || img.tagName !== 'IMG') return;
-  if (!img.getAttribute('srcset') || img.dataset.srcsetRetried) return;
+  var srcset = img.getAttribute('srcset');
+  if (!srcset) return;
 
   /* Three ways an error can arrive for a load nobody is waiting for any more,
      and acting on any of them would damage whatever is on screen now.
@@ -3990,9 +4221,18 @@ document.addEventListener('error', function (e) {
      event was fired for. */
   if (img.dataset.render && img.dataset.render !== String(pdpRender)) return;
 
-  img.dataset.srcsetRetried = '1';
   if (window.console && console.warn) {
-    console.warn('Image candidate failed; falling back to the master:', img.currentSrc || img.src);
+    console.warn('Image candidate failed; stepping down:', img.currentSrc || img.src);
+  }
+  if (srcset.indexOf('/_vercel/image') === 0) IMAGE_OPTIMIZER = false;
+
+  /* Read by the rails' own listener, which runs after this one. */
+  if (img.dataset.watched) img.dataset.retrying = '1';
+  var renditions = img.dataset.renditions;
+  if (renditions) {
+    delete img.dataset.renditions;
+    img.setAttribute('srcset', renditions);
+    return;
   }
   img.removeAttribute('srcset');
   img.removeAttribute('sizes');
@@ -4130,23 +4370,41 @@ function setupCollectionMenus() {
     closeAll();
   });
   window.addEventListener('hashchange', closeAll);
+  /* The compact panel belongs to the compact header; turning a tablet must not
+     leave it lying across the wide one. */
+  if (window.matchMedia) {
+    var wide = window.matchMedia('(min-width:1200px)');
+    if (wide.addEventListener) wide.addEventListener('change', closeAll);
+    else if (wide.addListener) wide.addListener(closeAll);
+  }
 }
 
 setupCollectionMenus();
 
-/* Crossing the breakpoint moves the campaign button between the copy column and
-   the image. Watched rather than read once, so rotating a phone is enough. */
-(function () {
-  if (!window.matchMedia) return;
-  var q = window.matchMedia('(max-width:899px)');
-  var again = function () { if (homepageBlock('campaign')) renderCampaign(); };
-  if (q.addEventListener) q.addEventListener('change', again);
-  else if (q.addListener) q.addListener(again);
-})();
+/* Another tab changed something both of them hold. */
+window.addEventListener('storage', function (e) {
+  if (e.key === BAG_KEY) {
+    syncBag();
+    renderBag();
+    if (state.view === 'product') renderProduct();
+  }
+  if (e.key === CONSENT_KEY) {
+    consent = readConsent();
+    if (consent === null) return;
+    showConsentBanner(false);
+    applyConsent();
+  }
+});
 
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', function () {
+  rememberScroll();
+  route();
+  focusView();
+});
 renderCopyrightYear();
 applySettings();   /* blank until the fetch lands: hides every line it cannot fill */
 loadBag();
+renderNav();
+route();
 loadCatalogue();
 loadSettings();

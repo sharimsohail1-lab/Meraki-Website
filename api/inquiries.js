@@ -61,7 +61,10 @@ function isUuid(v) { return typeof v === 'string' && UUID_RE.test(v.trim()); }
    Returns '+1XXXXXXXXXX' or null. */
 function normalizeUsPhone(raw) {
   if (blank(raw)) return null;
-  var s = String(raw).trim();
+  /* Invisible direction marks and typographic dashes, which come along when a
+     number is pasted. The same rule as the browser's copy in script.js. */
+  var s = String(raw).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-').trim();
   if (s.length > LIMITS.phoneRaw) return null;
   if (/[a-z]/i.test(s)) return null;                   /* letters, extensions */
   if (/[^0-9+()\-.\s]/.test(s)) return null;           /* nothing exotic */
@@ -266,36 +269,32 @@ function readCollectionIds(ids) {
    reading of a server-authoritative snapshot, and the alternative — trusting
    the number the page was holding — is exactly the thing this endpoint exists
    to refuse. */
-function readEffectivePrices(rows) {
-  var ids = (rows || []).map(function (r) { return r && r.id; }).filter(Boolean);
-  if (!ids.length) return Promise.resolve({});
+function readPricingInputs(ids) {
+  return Promise.all([salesLib.readSaleData(supabase, ids), readCollectionIds(ids)]);
+}
 
-  return Promise.all([
-    salesLib.readSaleData(supabase, ids),
-    readCollectionIds(ids)
-  ]).then(function (r) {
-    var ctx = salesLib.saleContext(r[0]);
-    var byProduct = {};
-    (r[1] || []).forEach(function (m) {
-      if (!m || !m.product_id) return;
-      (byProduct[String(m.product_id)] = byProduct[String(m.product_id)] || [])
-        .push(m.collection_id);
-    });
-
-    var out = {};
-    (rows || []).forEach(function (row) {
-      if (!row || !row.id) return;
-      /* The internal variant, because the record has to be able to name the
-         campaign after it has been deleted. Everything it adds stays here —
-         see resolveInternalPricing in lib/sales.js. */
-      out[String(row.id)] = salesLib.resolveInternalPricing({
-        id: row.id,
-        price: row.price,
-        saleCollectionIds: byProduct[String(row.id)] || []
-      }, ctx);
-    });
-    return out;
+function effectivePrices(rows, inputs) {
+  var ctx = salesLib.saleContext(inputs[0]);
+  var byProduct = {};
+  (inputs[1] || []).forEach(function (m) {
+    if (!m || !m.product_id) return;
+    (byProduct[String(m.product_id)] = byProduct[String(m.product_id)] || [])
+      .push(m.collection_id);
   });
+
+  var out = {};
+  (rows || []).forEach(function (row) {
+    if (!row || !row.id) return;
+    /* The internal variant, because the record has to be able to name the
+       campaign after it has been deleted. Everything it adds stays here —
+       see resolveInternalPricing in lib/sales.js. */
+    out[String(row.id)] = salesLib.resolveInternalPricing({
+      id: row.id,
+      price: row.price,
+      saleCollectionIds: byProduct[String(row.id)] || []
+    }, ctx);
+  });
+  return out;
 }
 
 /* The one number written to the record. A piece with no price at all still
@@ -353,10 +352,12 @@ function saleSnapshot(row, prices) {
 
 /* --------------------------------------------------------------- handler */
 
-function fail(res, status, code) {
+function fail(res, status, code, extra) {
+  var out = { ok: false, error: code };
+  Object.keys(extra || {}).forEach(function (k) { out[k] = extra[k]; });
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  res.status(status).json({ ok: false, error: code });
+  res.status(status).json(out);
 }
 
 module.exports = function handler(req, res) {
@@ -386,13 +387,11 @@ module.exports = function handler(req, res) {
 
   var ids = sub.items.map(function (i) { return i.product_id; });
 
-  return readProducts(ids)
-    .then(function (rows) {
-      /* The pieces first, then what they cost today. The second read needs the
-         first's ids, so these cannot go out together. */
-      return readEffectivePrices(rows).then(function (prices) {
-        return { rows: rows, prices: prices };
-      });
+  /* Everything is keyed by the ids already in hand, so it is all asked for at
+     once. An id that turns out to name nothing simply matches no rows. */
+  return Promise.all([readProducts(ids), readPricingInputs(ids)])
+    .then(function (r) {
+      return { rows: r[0], prices: effectivePrices(r[0], r[1]) };
     })
     .then(function (read) {
       var rows = read.rows, prices = read.prices;
@@ -409,7 +408,11 @@ module.exports = function handler(req, res) {
       var items = [];
       for (var i = 0; i < sub.items.length; i++) {
         var row = byId[sub.items[i].product_id];
-        if (!row || row.is_archived === true) return fail(res, 409, 'product_unavailable');
+        if (!row || row.is_archived === true) {
+          /* Which one, by the id the browser itself sent, so the customer can be
+             told what to take out rather than left to guess. */
+          return fail(res, 409, 'product_unavailable', { product_id: sub.items[i].product_id });
+        }
         items.push({
           product_id: row.id,
           product_slug: row.slug || null,
