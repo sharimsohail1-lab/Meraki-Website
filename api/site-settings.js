@@ -423,12 +423,14 @@ function publicHomepage(rawConfig, ctx) {
 
 /* Public curated edits and their ordered pieces. Ordering is the app's:
    sort_order first, then created_at as the tiebreak, both asked of the
-   database rather than sorted here. The slug is used exactly as stored —
+   database rather than sorted here. The edits themselves come oldest first, so
+   the list reads the same on every request. The slug is used exactly as stored —
    operators may edit it by hand, and it survives a title rename. */
 function readCuratedEdits() {
   return supabaseSelect(
     'curated_edits?select=' + encodeURIComponent('id,slug,title,subtitle,show_on_website') +
-    '&show_on_website=not.is.false'
+    '&show_on_website=not.is.false' +
+    '&order=' + encodeURIComponent('created_at.asc,id.asc')
   ).then(function (edits) {
     if (!edits || !edits.length) return [];
     var ids = edits.map(function (e) { return e.id; }).join(',');
@@ -528,9 +530,10 @@ module.exports = function handler(req, res) {
         return { slug: e.slug, title: e.title, subtitle: e.subtitle, product_ids: e.product_ids };
       });
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      /* Same policy as the catalogue: the browser revalidates, the edge absorbs
-         the traffic for five minutes, and a stale copy covers a cold refresh. */
-      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400');
+      /* The browser revalidates, the edge absorbs the traffic for five minutes,
+         and for an hour past that a stale copy covers a cold refresh. Nothing
+         here is priced, so unlike the catalogue it need not watch the clock. */
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600');
       /* No row yet is a legitimate state — Saima has not opened the settings
          screen. Every field null, and the storefront hides what it cannot fill. */
       res.status(200).json({

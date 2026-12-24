@@ -24,12 +24,17 @@ Run them in order:
 3. Paste the whole of one file
 4. **Run**, then repeat for the next
 
-Each is safe to re-run, and 003 is safe to run against a live site: it adds
+003 is safe to run against a live site: it adds
 nothing the current endpoint has to know about, and the function keeps the same
 signature, so there is no window in which inquiries fail. An older deployment
 calling the new function simply leaves the new columns null.
 
-It is safe to run more than once: every statement is guarded (`create table if
+> **Always finish with 003.** 002 and 003 define the same eight-argument
+> function, so whichever ran last is the one in use. Re-running 002 on its own
+> puts the older version back: inquiries keep arriving, but stop recording what
+> the piece was offered at, and nothing reports it. Run 003 again afterwards.
+
+Every file is safe to run more than once: every statement is guarded (`create table if
 not exists`, `create or replace function`, constraint adds wrapped so a repeat
 is a no-op).
 

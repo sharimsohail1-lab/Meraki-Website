@@ -10,9 +10,10 @@ and sales. This repository reads that data. Its only write is customer inquiries
 
 ## Instruction precedence
 This file is the primary instruction source for agents and developers working here.
-`README.md`, `PLACEHOLDERS.md`, `sql/README.md` and other historical notes can give useful
-context, but parts of them are out of date. When they conflict with this file or with the
-current code, this file and the code win.
+`README.md` is the plain-language overview and `sql/README.md` covers the inquiry tables. When
+either conflicts with this file or with the current code, this file and the code win. Update them,
+and this file, in the same PR as the change that makes them wrong. `CLAUDE.md` and `AGENTS.md` are
+the same document under two names: edit both.
 
 ## Hard rules
 - **Never modify the Admin/App repository from this project.** If a Website change needs an
@@ -29,7 +30,8 @@ current code, this file and the code win.
 - **API responses are explicit allowlist projections.** Select named columns and project
   named fields. Never spread a DB row.
 - **No tracking before consent.** localStorage holds only the inquiry bag, the submission id
-  and the consent choice. No cookies are set before consent.
+  and the consent choice. No cookies are set before consent. (`history.state` additionally holds
+  a listing's filter and scroll position; it is not storage and never leaves the tab.)
 - **Invent nothing.** No testimonials, customer names, prices, pixel/account IDs or
   credentials. Never regenerate or approximate `img/meraki-feather.webp`; it is supplied
   artwork.
@@ -48,6 +50,12 @@ current code, this file and the code win.
     `-infinity`/`infinity` sentinels. A date that can't be read means the sale is not live.
   - The public output never includes a sale's internal name. The browser receives finished
     numbers and resolves nothing.
+  - `readSaleData` reads the enabled sales first, then only the live ones' membership rows.
+  - `pricedCacheControl()` is the cache policy for anything priced: 5 minutes fresh, up to an
+    hour stale, and never past midnight in New York.
+- **`lib/batch.js`** splits `in.(…)` reads into groups of 80 ids. Any new read keyed by product
+  id goes through it; one long URL or PostgREST's 1,000-row cap would otherwise break a larger
+  catalogue.
 - **`api/products.js`** returns published (`website_status='published'`), non-archived
   products in visible collections.
   - `images` is split from `customer_photos` (`image_role='customer_photo'`).
@@ -59,13 +67,35 @@ current code, this file and the code win.
   - `price_snapshot` is the effective (sale) price.
   - Sale snapshot columns record the regular price, the discount and the sale id/name.
   - It is rate-limited per instance only.
+  - A 409 `product_unavailable` names the `product_id`, so the form can say which piece to remove.
 - **`script.js`** holds everything client-side: the hash router, rendering, the bag, consent
   and both pixels.
   - Style is ES5: `var` and `function`, no arrow functions or `const`, and explanatory block
     comments. Match it.
-  - Mobile/desktop split is `max-width:899px`, in both JS and CSS.
+  - Mobile/desktop split is `max-width:899px`, in both JS and CSS. The header navigation is the
+    exception: it is a strip under the logo up to 1199px and sits beside it from 1200px, because
+    the names do not fit between those widths.
+  - **Rendering is per view.** `renderView()` draws only the view being looked at; `renderHome()`
+    and `renderNav()` run when the data changes, through `dataChanged()`. Don't bring back a
+    "render everything" call: hidden views download their photographs.
+  - **Scroll and filter live in `history.state`.** Each entry has a key (`adoptEntry`), its
+    position is restored by `landAt` / `restoreScrollIfOwed`, and `scrollRestoration` is
+    `manual`. Anything new kept there goes through `stampHistory`, which merges.
+  - **The submission id** is stored as `uuid|fingerprint`. An identical retry reuses it, and an
+    edited form gets a new one, because the database keeps the first version it saw of an id.
+- **Images go through Vercel's optimizer** (`/_vercel/image`, WebP, quality 85, kept a year) so
+  Supabase serves each photograph once per size.
+  - `IMAGE_WIDTHS` and `IMAGE_QUALITY` in `script.js` must equal `images.sizes` and
+    `images.qualities` in `vercel.json`. A mismatch is a 400 on every photograph.
+  - The `sizes` constants (`CARD_SIZES`, `RAIL_SIZES` and so on) describe the layout. Change the
+    grid and they change too.
+  - If the optimizer refuses (its monthly allowance answers 402), the page switches to the App's
+    renditions, then to the master.
 - **Routes:** `#/product/<slug>`, `#/collection`, `#/collection/<slug>`, `#/edit/<slug>`,
   `#/sale`, `#/ready`, `#/made-to-order`, `#/inquiry`, `#/privacy`, `#/story`.
+- **`.vercelignore`** keeps documents, SQL, tests, tools and `img/source` off the public site.
+  Never add `lib/`: the functions need it.
+- **The canonical host is `www.merakibysaima.com`**; the bare domain redirects to it.
 - **`sql/`** holds the inquiry tables and the RPC only; the App owns all other migrations.
   Files are run by hand, in order, in the Supabase SQL editor.
   - Keep migrations additive and safe to re-run.
@@ -73,8 +103,8 @@ current code, this file and the code win.
 
 ## Contract with the App
 - **New App columns** go in the endpoint's `OPTIONAL_*_COLUMNS`. They are requested
-  optimistically and retried once without them on 42703, 42P01, "does not exist" or "schema
-  cache". A Website deploy must never depend on the order migrations run in.
+  optimistically. The columns an error names are dropped and the rest are asked for again; an
+  error that names none (42703, 42P01, "does not exist", "schema cache") drops them all. A Website deploy must never depend on the order migrations run in.
 - **`homepage_config`** keys are `campaigns[]`, `sale_campaign`, `featured_edit`,
   `new_arrivals` and `section_order`.
   - A new section key must be added to `SECTION_KEYS` (server) **and** `SECTION_NODES`
@@ -97,7 +127,10 @@ current code, this file and the code win.
 - **OpenAI Ads:** `page_viewed`, `contents_viewed`, `items_added` (after a successful bag
   add) and `lead_created`. Debug mode is on for every host except `merakibysaima.com`.
 - Lead events fire only after a confirmed save (`res.ok && data.ok === true`) and are
-  deduplicated by the inquiry's submission id.
+  deduplicated by the inquiry's submission id. A `duplicate: true` answer still counts: it means
+  the first reply was lost, so that Lead was never sent.
+- Meta's own history listener is off (`disablePushState`), because the router reports views.
+  Declining later calls `consent: revoke`.
 - Every reported value is the effective price.
 
 ## Known pitfalls
@@ -137,15 +170,14 @@ current code, this file and the code win.
 
 ## Open items
 - **`sql/003_inquiry_sale_snapshot.sql`:** confirm it has been run (it requires 002 first).
-  Until it runs, sale snapshots are not recorded, but inquiries still work.
+  Until it runs, sale snapshots are not recorded, but inquiries still work. **Re-running 002 puts
+  the older function back and silently stops the snapshots; run 003 again after it.**
+- **20 photographs have no App renditions** (13 gallery, 7 customer): the App skips them for JPEG
+  uploads. Harmless while the optimizer works; they are the heavy ones when it does not.
 - **Optional cleanup:** drop the legacy 6-argument
   `create_website_inquiry(uuid,text,text,text,text,jsonb)`.
-- **Curated edit order is nondeterministic,** because `curated_edits` is read without
-  ORDER BY.
 - **Older campaigns frame at `50% 50%`:** campaigns saved before the App cropper existed fall
   back to it.
-- **Slug aliases Phase B belongs to the App:** enforcing uniqueness across slugs and aliases
-  together.
 - **No test harness is committed.** Browser checks use Playwright against a local fixture
   server.
 

@@ -22,6 +22,7 @@
  */
 
 var sales = require('../lib/sales.js');
+var batch = require('../lib/batch.js');
 
 var SUPABASE_URL = process.env.SUPABASE_URL;
 var SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -129,7 +130,7 @@ function supabaseSelect(path) {
 }
 
 /* ---------------------------------------------------------------------------
- * Data source. Two queries, whatever the catalogue size — never one per product.
+ * Data source. A fixed handful of queries — never one per product.
  * ------------------------------------------------------------------------- */
 /* A product reaches the storefront only if the app published it AND it is not
    archived. Archiving is how Saima retires a piece; a stale 'published' left on
@@ -151,17 +152,27 @@ function productQuery(columns) {
     + '&order=created_at.desc';
 }
 
-function readProductRows() {
-  var withOptional = PRODUCT_COLUMNS.concat(OPTIONAL_PRODUCT_COLUMNS);
-  return supabaseSelect(productQuery(withOptional)).catch(function (err) {
+/* `optional` is what is still worth asking for. When the database names the
+   column it does not have, only that one is dropped and the rest are asked for
+   again — a column added here ahead of its migration must not take the working
+   ones down with it, because one of those is slug_aliases and every old link
+   depends on it. */
+function readProductRows(optional) {
+  var asking = optional || OPTIONAL_PRODUCT_COLUMNS;
+  return supabaseSelect(productQuery(PRODUCT_COLUMNS.concat(asking))).catch(function (err) {
+    if (!asking.length) throw err;
     var message = String((err && err.message) || '');
-    /* Either the column is named in the error, or Postgres says the thing does
-       not exist. Depending on the column name alone is depending on a message
-       we do not own, and the cost of getting it wrong is now the whole
-       catalogue rather than one missing line: an environment where the garment
-       migration has not run must still serve every product it has. */
-    var missing = OPTIONAL_PRODUCT_COLUMNS.some(function (c) { return message.indexOf(c) !== -1; })
-      || message.indexOf('42703') !== -1
+    var known = asking.filter(function (c) {
+      return !new RegExp('\\b' + c + '\\b').test(message);
+    });
+    if (known.length < asking.length) return readProductRows(known);
+
+    /* Not named, but Postgres says something does not exist. Depending on the
+       column name alone is depending on a message we do not own, and the cost
+       of getting it wrong is the whole catalogue rather than one missing line:
+       an environment where a migration has not run must still serve every
+       product it has. */
+    var missing = message.indexOf('42703') !== -1
       || message.indexOf('42P01') !== -1
       || message.indexOf('does not exist') !== -1
       /* PostgREST's usual wording for a column it cannot see yet is "Could not
@@ -169,8 +180,7 @@ function readProductRows() {
          a stale environment is most likely to produce. */
       || message.indexOf('schema cache') !== -1;
     if (!missing) throw err;
-    /* The app has not shipped the column yet. Fall back once, quietly. */
-    return supabaseSelect(productQuery(PRODUCT_COLUMNS));
+    return readProductRows([]);
   });
 }
 
@@ -179,23 +189,25 @@ function readPublishedProducts() {
     var products = (rows || []).filter(isStorefrontVisible);
     if (!products.length) return [];
 
-    /* One batched follow-up for every product's images, filtered and ordered by
-       the database. Grouping happens in memory below. */
-    var ids = products.map(function (p) { return p.id; }).join(',');
-    var imagePath = 'product_images'
-      + '?select=' + encodeURIComponent(IMAGE_COLUMNS)
-      + '&product_id=in.(' + ids + ')'
-      + '&show_on_website=is.true'
-      /* created_at settles a tie so the order is the same on every request
-         rather than whatever the database happened to return. */
-      + '&order=' + encodeURIComponent('sort_order.asc,created_at.asc');
+    /* Images filtered and ordered by the database; grouping happens in memory
+       below. See lib/batch.js for why the ids go out in groups. */
+    var ids = products.map(function (p) { return p.id; });
+    var readImages = function (group) {
+      return supabaseSelect('product_images'
+        + '?select=' + encodeURIComponent(IMAGE_COLUMNS)
+        + '&product_id=in.(' + group.join(',') + ')'
+        + '&show_on_website=is.true'
+        /* created_at settles a tie so the order is the same on every request
+           rather than whatever the database happened to return. */
+        + '&order=' + encodeURIComponent('sort_order.asc,created_at.asc'));
+    };
 
     /* All three follow-ups go out together: none depends on the others, so the
        endpoint still costs one round trip's worth of waiting. */
     return Promise.all([
-      supabaseSelect(imagePath),
-      readCollectionMemberships(ids),
-      sales.readSaleData(supabaseSelect, products.map(function (p) { return p.id; }))
+      batch.readInBatches(ids, readImages),
+      batch.readInBatches(ids, readCollectionMemberships),
+      sales.readSaleData(supabaseSelect, ids)
     ]).then(function (results) {
       var images = results[0] || [];
       var memberships = results[1];
@@ -247,7 +259,7 @@ function readPublishedProducts() {
 function readCollectionMemberships(ids) {
   var path = 'product_collections'
     + '?select=' + encodeURIComponent(COLLECTION_COLUMNS)
-    + '&product_id=in.(' + ids + ')';
+    + '&product_id=in.(' + ids.join(',') + ')';
 
   return supabaseSelect(path).catch(function (err) {
     var message = String((err && err.message) || '');
@@ -621,14 +633,13 @@ module.exports = function handler(req, res) {
        *               sits on a stale catalogue after a publish.
        * s-maxage=300  the CDN answers for five minutes, so Supabase is queried
        *               at most once per five minutes however much traffic
-       *               arrives. A publish is live within five minutes with no
-       *               invalidation machinery.
-       * swr=86400     for a day past that, a stale copy is served instantly
-       *               while the refresh happens behind the visitor, so nobody
-       *               ever waits on a cold revalidate — and a brief database
-       *               outage is invisible to the storefront.
-       */
-      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400');
+       *               arrives.
+       * swr=3600      for an hour past that, a stale copy is served instantly
+       *               while the refresh happens behind the visitor.
+       *
+       * Both are cut short as midnight in New York approaches, because that is
+       * when a sale starts or ends. See pricedCacheControl in lib/sales.js. */
+      res.setHeader('Cache-Control', sales.pricedCacheControl());
 
       /* An empty catalogue is a valid answer, not a failure. */
       res.status(200).json({ products: products });

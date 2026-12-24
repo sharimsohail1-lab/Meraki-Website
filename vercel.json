@@ -2,6 +2,21 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
   "trailingSlash": false,
+  "images": {
+    "sizes": [320, 540, 800, 1080, 1440],
+    "qualities": [85],
+    "formats": ["image/webp"],
+    "minimumCacheTTL": 31536000,
+    "localPatterns": [],
+    "remotePatterns": [
+      {
+        "protocol": "https",
+        "hostname": "mtjfnfwvpqjxddgxlbgx.supabase.co",
+        "pathname": "^/storage/v1/object/public/product-images/.*$",
+        "search": ""
+      }
+    ]
+  },
   "headers": [
     {
       "source": "/img/(.*)",

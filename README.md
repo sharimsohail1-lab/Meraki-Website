@@ -1,198 +1,87 @@
-# Meraki by Saima — website
+# Meraki by Saima: website
 
-Static site. No build step, no npm, no framework. Plain HTML, CSS and JavaScript,
-deployed straight to Vercel.
+The public storefront at [merakibysaima.com](https://www.merakibysaima.com). Plain HTML, CSS and
+JavaScript on Vercel, with three small server functions. There is no build step, no framework and
+no npm dependency.
+
+Products, prices, sales, photographs, collections and the homepage are all managed in the
+**Admin App**, a separate repository. Nothing about the catalogue is edited here.
+
+The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text is in
+[AGENTS.md](AGENTS.md)). Which account to use for which service is in [ACCOUNTS.md](ACCOUNTS.md).
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `index.html` | The whole site. All four views (home, collection, product, inquiry) live here; JavaScript shows one at a time. |
-| `styles.css` | All styling — colours, type, layout, responsive rules. Palette variables are at the top under `:root`. |
-| `script.js` | Product data, hash routing, product grids, size selection, the inquiry bag and form. |
-| `img/` | Web-ready photography and the logo. |
-| `img/source/` | The files exactly as delivered by Claude Design — the highest-resolution copies we have. Never served to visitors. If higher-resolution masters exist elsewhere, put those here instead and re-run the optimiser. |
-| `tools/optimize-images.py` | Regenerates everything in `img/` from `img/source/`. |
-| `vercel.json` | Cache and security headers. No build configuration — there is nothing to build. |
-| `robots.txt`, `sitemap.xml` | Search engine basics. Both reference `merakibysaima.com`. |
+| `index.html` | Every view of the site. JavaScript shows one at a time. |
+| `styles.css` | All styling. Palette and spacing variables are at the top, under `:root`. |
+| `script.js` | Routing, rendering, the inquiry bag and form, cookie consent and both ad pixels. |
+| `api/products.js` | `GET /api/products`: the published catalogue, with sale prices already worked out. |
+| `api/site-settings.js` | `GET /api/site-settings`: contact details, homepage content and curated edits. |
+| `api/inquiries.js` | `POST /api/inquiries`: saves a customer's inquiry. The only thing the site writes. |
+| `lib/sales.js` | Decides which sale applies to a piece and what it costs. |
+| `lib/batch.js` | Splits large reads into groups so the catalogue can grow. |
+| `sql/` | The inquiry tables, run by hand in Supabase. See [sql/README.md](sql/README.md). |
+| `img/` | The logo, icons and editorial photographs that belong to the site itself. |
+| `img/source/` | Originals of those photographs. Not published. |
+| `tools/optimize-images.py` | Rebuilds `img/` from `img/source/`. Not used for product photographs. |
+| `vercel.json` | Image resizing, cache and security headers. |
+| `.vercelignore` | What is kept out of the published site: documents, SQL, tests, tools and originals. |
+
+## How a page gets its content
+
+1. The browser asks `/api/products` and `/api/site-settings`.
+2. Those functions read Supabase with a key that exists only on the server, and return a fixed list
+   of public fields.
+3. Vercel keeps each answer for five minutes, so a change in the App shows on the site within about
+   five minutes on a busy day. After a quiet spell the first visitor may see the previous copy
+   once, up to about an hour old. Prices never outlast midnight in New York, when sales start and
+   end.
+
+The browser never talks to the Supabase database.
+
+## Photographs
+
+The App uploads each photograph once, at full quality. The site asks Vercel for a copy at the size
+the visitor's screen needs (WebP, quality 85) and Vercel keeps that copy for a year. Supabase
+therefore sends each photograph about once per size, rather than once per visitor. The originals
+are never changed.
+
+If Vercel declines to resize, for instance because a monthly allowance is used up, the page falls
+back to the App's own files. Customers see the same photographs; the pages are heavier.
+
+The widths and the quality are written in both `script.js` (`IMAGE_WIDTHS`, `IMAGE_QUALITY`) and
+`vercel.json` (`images`). They must match, or Vercel refuses the request.
 
 ## Preview locally
-
-Open a terminal in this folder and run any static server:
 
 ```
 python3 -m http.server 8000
 ```
 
-Then visit `http://localhost:8000`. (Opening `index.html` directly by double-clicking
-also works, but serving it is closer to production.)
+This serves the pages but not the functions, so the catalogue shows its error message. To run
+everything, use `vercel dev` with the environment variables below, or open the preview address
+Vercel makes for each pull request.
 
-## Deploy to Vercel
+## Deploying
 
-No configuration needed — Vercel serves this as a static site automatically.
+Vercel deploys `main` to production and gives every other branch a preview address. Work happens on
+a branch, through a pull request.
 
-1. Push this folder to a GitHub repository.
-2. In Vercel, **Add New → Project** and import that repository.
-3. Framework preset: **Other**. Leave build command empty. Output directory: leave as the root.
-4. Deploy.
-5. Under **Settings → Domains**, add `merakibysaima.com` and keep it as the primary
-   domain. `www.merakibysaima.com` redirects to it, so the canonical URL, the Open
-   Graph tags, `robots.txt` and `sitemap.xml` all use the bare form. If the primary
-   domain ever changes, those four have to change with it — otherwise search engines
-   are told the page's canonical address is a URL that only redirects.
+Two environment variables are set in the Vercel project, and neither may ever appear in this
+repository or in browser code:
 
-The site works from the root URL. All asset paths are relative (`img/…`, `styles.css`,
-`script.js`), so it also works if you serve it from a subfolder.
+| Variable | What it is |
+|---|---|
+| `SUPABASE_URL` | The address of the Supabase project |
+| `SUPABASE_SERVICE_KEY` | The server-side key |
 
-## Product data
+The primary domain is `www.merakibysaima.com`; the bare domain redirects to it. The canonical link,
+Open Graph tags and structured data in `index.html`, plus `robots.txt` and `sitemap.xml`, all use the
+`www` form. If the primary domain changes, those change with it.
 
-All products live in the `PRODUCTS` array at the top of `script.js`. Each entry:
+## Things with a date on them
 
-```js
-{
-  id:'noor',                 // used in the URL: #/product/noor
-  name:'NOOR',
-  price:'$325',
-  image:'img/p1.webp',
-  type:'mto',                // 'ready' | 'mto' | 'limited' — drives the status dot colour
-  status:'Made to order · 4–6 weeks',
-  delivery:'Estimated delivery 4–6 weeks from confirmation.',
-  description:'…',
-  fabric:'…', pieces:'…', colour:'…',
-  images:['img/p1.webp','img/p1b.webp']   // optional — see "Product photography" below
-}
-```
-
-Add a piece by appending an object to that array. Nothing else needs changing — the
-home grid shows the first four, and the collection page shows all of them.
-
-Sizes are the `SIZES` array directly below.
-
-> **`type` also decides filtering.** "Ready now" shows only `type:'ready'`. "Made to
-> order" shows *everything else*, which means `limited` pieces appear under Made to
-> order even when they are in stock and ship in 48 hours. If a limited piece should
-> read as available, give it `type:'ready'`.
-
-## Images
-
-### Adding or replacing a photograph
-
-1. Put the original in `img/source/` (any size — bigger is fine).
-2. Run `python3 tools/optimize-images.py` (needs `pip install Pillow`).
-3. Reference it as `img/<name>.webp` in `script.js`.
-
-The script writes three renditions of each photograph and rewrites the generated
-`IMG_SRCSET` block in `script.js` so browsers download the smallest one that still
-looks sharp:
-
-| Rendition | Width | Used by |
-|---|---|---|
-| `img/<name>.webp` | up to 1400px | hero, product page |
-| `img/md/<name>.webp` | up to 960px | product cards on phones |
-| `img/sm/<name>.webp` | up to 560px | product cards on desktop, gallery thumbnails, inquiry rows |
-
-It never crops, recolours or otherwise alters a photograph — it only scales it down
-proportionally and re-encodes it.
-
-**If you skip step 2**, the photograph still works. It simply won't appear in
-`IMG_SRCSET`, so it renders full-size everywhere instead of using a smaller rendition.
-Nothing breaks.
-
-### Product photography
-
-Each product currently has **one** photograph. The product page shows a four-thumbnail
-gallery, so the remaining three thumbnails are filled with *other products'*
-photographs — clicking them swaps the main image to a different garment. That is a
-placeholder arrangement, not a deliberate design.
-
-When real alternate shots exist, add an `images` array to that product and the gallery
-uses them instead:
-
-```js
-{ id:'noor', …, image:'img/p1.webp', images:['img/p1.webp','img/p1b.webp','img/p1c.webp'] }
-```
-
-### Fixed editorial images
-
-Used outside the product data — change these in `index.html`:
-
-- hero — `img/p5.webp`
-- our story — `img/p2.webp`
-- made to order — `img/p7.webp`
-
-Portrait crops around 3:4 work best. Roughly 1400px wide is plenty.
-
-### Logo and icons
-
-- **Logo** — `img/logo.png`, referenced in the header and the footer.
-- **Icon** — `img/icon.png` (180×180), used for the browser tab and iOS home screen.
-  It is the full wide logo letterboxed into a square, so it reads small. A purpose-made
-  square mark would be better whenever one exists.
-- **Link preview** — `img/og.jpg`, an uncropped copy of the hero photograph. It is
-  portrait, so social platforms will crop it to fit their own aspect ratio. A
-  purpose-made 1200×630 share card would preview better.
-
-## Making the inquiry form live
-
-**Nothing is sent anywhere today.** Submitting validates that at least one look is
-selected, logs the inquiry to the browser console, clears the bag and shows the
-thank-you screen.
-
-Everything funnels through one function in `script.js`:
-
-```js
-function inquiryPayload(form) { … }   // builds the object
-byId('inquiry-form').addEventListener('submit', …)   // the single place to wire up
-```
-
-The payload is already the shape a backend would want:
-
-```js
-{
-  submittedAt: '2026-08-13T09:41:00.000Z',
-  name: 'Ayesha', phone: '+92 300 0000000', email: 'a@example.com', note: '…',
-  items: [ { id:'mehr', name:'MEHR', size:'42', price:'$520' } ]
-}
-```
-
-There is also an unused `INQUIRY_ENDPOINT` constant at the top of `script.js` as the
-place to put a URL.
-
-### The three options
-
-**WhatsApp** — cheapest and fastest. Build a `https://wa.me/<number>?text=…` URL from
-the payload and open it. Requires no backend and no accounts, and inquiries land where
-the atelier already replies. Downside: nothing is recorded anywhere, delivery depends
-on the customer actually pressing send in WhatsApp, and it is awkward on desktop.
-
-**Email via a form service** (Formspree, Web3Forms and similar) — one `fetch()` POST to
-a URL, no backend to run, inquiries arrive in an inbox. Downside: a third-party
-dependency and, on free tiers, monthly submission caps.
-
-**Supabase** — the right long-term home, since the Meraki admin system already uses it.
-Insert the payload into an `inquiries` table via `supabase-js` or a plain `fetch()` to
-the REST endpoint, and inquiries become queryable, exportable and visible in the admin
-system alongside everything else. Requires an anon key in the page and a row-level
-security policy allowing inserts but not reads.
-
-**Recommendation:** Supabase as the record, plus a WhatsApp hand-off on the thank-you
-screen. Write the inquiry to Supabase so nothing is lost and the admin system sees it,
-then show a "Continue on WhatsApp" button so the customer can start the conversation
-immediately. Do the Supabase insert first and treat WhatsApp as optional, so a customer
-who never presses the button is still recorded.
-
-Whichever is chosen, keep the thank-you screen as the success state and add a visible
-error state for a failed send — right now a failure would be silent.
-
-## Known limitations
-
-- **Search engines see one page.** Every view is a `#/hash` route, so Google indexes
-  `/` only; individual products cannot rank on their own. Fixing this means real URLs
-  (`/product/noor`) and per-page `<title>`/`<meta>` tags, which needs either separate
-  HTML files or a build step. Worth doing if search traffic matters; not worth it if
-  the site is reached mostly through Instagram and WhatsApp.
-- **The inquiry bag is stored in the browser** (`localStorage`, key `meraki.inquiry.v1`).
-  It survives a refresh but is per-device, and it is not a substitute for a real record.
-- **Fonts load from Google Fonts.** If that request fails the site falls back to Georgia
-  and Helvetica and still reads correctly. Self-hosting the two font files would remove
-  the third-party request.
+- The fallback film on the homepage uses a signed address that **expires on 2027-08-15**. It is
+  shown only when no campaign is set.
