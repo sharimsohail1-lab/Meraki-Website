@@ -2674,6 +2674,8 @@ function renderBag() {
   /* Never re-enable mid-flight: renderBag runs for reasons unrelated to the
      submission, and an enabled button during a request invites a second one. */
   submit.disabled = n === 0 || submitting;
+  /* Added while the last inquiry was still on its way, so it was not part of it. */
+  byId('inq-more').classList.toggle('hidden', n === 0);
 }
 
 /* Everything the atelier needs to answer an inquiry, in the shape
@@ -2863,6 +2865,9 @@ function showFormError(message) {
   if (!box) return;
   box.textContent = message;
   box.classList.remove('hidden');
+  /* It sits under the button, which on a phone is often the last thing on the
+     screen. A failure nobody sees looks like an inquiry that was sent. */
+  box.scrollIntoView({ block: 'nearest' });
 }
 
 /* ---------- image viewer ---------- */
@@ -3576,19 +3581,31 @@ function adoptEntry() {
   return null;
 }
 
-/* Back on a listing whose pieces have not arrived there is nothing to scroll
-   through yet, so the remainder is owed until there is — unless the visitor has
-   moved in the meantime, in which case where they are is where they want to be. */
+/* Back on a page whose pieces have not arrived there is nothing to scroll
+   through yet, so the position is owed until there is. The settings count as
+   much as the catalogue: the homepage and an edit are not their full height
+   without them. */
+function stillArriving() {
+  return catalogue.status === 'loading' || homepageState === 'loading';
+}
+
 function landAt(y) {
   window.scrollTo(0, y);
-  owedScroll = catalogue.status === 'loading' && y > 0 ? { y: y, at: window.scrollY } : null;
+  owedScroll = stillArriving() && y > 0 ? y : null;
 }
 
 function restoreScrollIfOwed() {
-  if (!owedScroll || catalogue.status === 'loading') return;
-  if (Math.abs(window.scrollY - owedScroll.at) < 4) window.scrollTo(0, owedScroll.y);
-  owedScroll = null;
+  if (owedScroll === null) return;
+  window.scrollTo(0, owedScroll);
+  if (!stillArriving()) owedScroll = null;
 }
+
+/* Unless the visitor has moved in the meantime, in which case where they are is
+   where they want to be. Told from what they do rather than from the position:
+   a page that is still filling moves by itself. */
+['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (type) {
+  window.addEventListener(type, function () { owedScroll = null; }, { passive: true });
+});
 
 /* Written once scrolling has settled rather than on the way out: a browser may
    discard a change made to an entry while its page is being torn down. */
@@ -3596,7 +3613,7 @@ var settle = null;
 window.addEventListener('scroll', function () {
   if (settle) clearTimeout(settle);
   settle = setTimeout(function () {
-    if (!lightbox.open && !owedScroll) stampHistory({ y: pageScroll() });
+    if (!lightbox.open && owedScroll === null) stampHistory({ y: pageScroll() });
   }, 400);
 }, { passive: true });
 
@@ -3670,7 +3687,11 @@ function route(again) {
   if (again !== true) again = false;
 
   var left = again ? entryState().y : adoptEntry();
-  if (again) stampHistory({ filter: null });
+  if (again) {
+    stampHistory({ filter: null });
+    /* From the thank-you to the looks chosen since. */
+    if (state.bag.length) state.sent = false;
+  }
   applyRoute();
   carried = null;
   leavingListing = isListingRoute(currentRoute());

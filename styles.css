@@ -62,7 +62,11 @@ header{position:sticky;top:0;z-index:60;background:rgba(251,248,244,.9);
    declarations drop and the row simply does not clip — the menu working
    matters more than a rare overlap. */
 .hdr nav{flex:1 1 0;display:flex;gap:18px;align-items:center;min-width:0;
-  overflow-x:clip;overflow-y:visible;overflow-clip-margin:20px}
+  overflow-x:clip;overflow-y:visible;overflow-clip-margin:20px;
+  /* The clip margin does not apply when only one axis is clipped, so the box
+     itself starts further left. The links stay put; the panel below them, which
+     begins 18px to their left, keeps its edge and its shadow. */
+  padding-left:60px;margin-left:-60px}
 .hdr .brand{flex:0 0 auto}
 /* Height, never width: the mark is much wider than it is tall, so width is the
    loose dimension and setting it leaves the height to chance. width:auto keeps
@@ -460,7 +464,7 @@ h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacin
    never depends on the colour alone; the underline shifts as a second signal
    for anyone who does read colour. */
 .form .err{font:300 11.5px/1.5 var(--sans);letter-spacing:0;text-transform:none;color:#9B3A2F}
-.form .form-err{margin:0;padding:12px 14px;background:rgba(155,58,47,.07);border-radius:6px}
+.form .form-err{scroll-margin:90px;margin:0;padding:12px 14px;background:rgba(155,58,47,.07);border-radius:6px}
 .form input[aria-invalid=true],.form textarea[aria-invalid=true]{border-bottom-color:#9B3A2F}
 .form .opt{color:var(--soft);letter-spacing:.1em}
 .submit[data-sending=true]{background:rgba(42,31,34,.58);cursor:progress}
