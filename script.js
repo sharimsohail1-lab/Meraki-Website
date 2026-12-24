@@ -579,8 +579,8 @@ var THUMB_EAGER = 4;
 /* ---------- cards ---------- */
 /* What each grid's cards are as wide as; the column counts are in .grid. The
    last term is the widest a card gets, since the content width stops growing. */
-var CARD_SIZES = '(max-width:640px) 92vw, (max-width:899px) 44vw, (max-width:1199px) 30vw, 336px';
-var CARD_SIZES_3 = '(max-width:640px) 92vw, (max-width:899px) 44vw, (max-width:1199px) 30vw, 456px';
+var CARD_SIZES = '(max-width:899px) 44vw, (max-width:1199px) 30vw, 336px';
+var CARD_SIZES_3 = '(max-width:899px) 44vw, (max-width:1199px) 30vw, 456px';
 var CARD_SIZES_SMALL = '(max-width:899px) 44vw, 290px';
 
 /* An address is something other people type, truncate and paste. A stray % makes
@@ -590,7 +590,7 @@ function safeDecode(s) {
 }
 
 function cardHTML(p, small, sizes) {
-  return '<a class="card" href="' + productPath(p) + '">' +
+  return '<a class="card" href="' + productPath(p) + '" data-card="' + esc(p.id) + '">' +
     '<div class="shot">' + imgHTML(p.images[0], small ? CARD_SIZES_SMALL : sizes || CARD_SIZES,
       'loading="lazy" decoding="async"') + '</div>' +
     '<div class="meta"><p class="name">' + esc(p.name) + '</p>' + priceHTML(p) +
@@ -598,8 +598,38 @@ function cardHTML(p, small, sizes) {
     '</div></a>';
 }
 
-/* 'both' belongs in both lists, so the filters test what a piece can be rather
-   than sorting it into one bucket. */
+/* A card's second photograph, under a pointer.
+ *
+ * Fetched the first time a card is pointed at and never before, so a page of
+ * twenty pieces costs what it always did. Only where there is a pointer to
+ * hover with: a touch screen would download it on the tap that leaves the page.
+ * Someone who has asked for less motion keeps the photograph still. */
+var CAN_HOVER = window.matchMedia
+  ? window.matchMedia('(hover:hover) and (pointer:fine) and (min-width:900px)') : { matches: false };
+
+document.addEventListener('mouseover', function (e) {
+  if (!CAN_HOVER.matches || reducedMotion() || !e.target || !e.target.closest) return;
+  var card = e.target.closest('.card[data-card]');
+  if (!card || card.dataset.second) return;
+  card.dataset.second = 'asked';
+  var p = findProduct(card.dataset.card);
+  var second = p && p.images[1];
+  var shot = card.querySelector('.shot');
+  var first = shot && shot.querySelector('img');
+  if (!second || !first) return;
+
+  var holder = document.createElement('div');
+  /* Empty alt: the link is already named by the piece, and this is another view
+     of the same thing. */
+  holder.innerHTML = imgHTML({ src: second.src, alt: '', srcset: second.srcset, optimized: second.optimized },
+    first.sizes || CARD_SIZES, 'class="second" decoding="async"');
+  var img = holder.firstChild;
+  /* Shown only once it can be painted, so the first photograph never gives way
+     to an empty frame. */
+  img.addEventListener('load', function () { img.classList.add('in'); });
+  shot.appendChild(img);
+});
+
 /* ---------- collections ---------- */
 
 /* A URL-safe form of a collection's name. Deterministic and one-way: the name
@@ -668,6 +698,8 @@ function inCollection(p, collection) {
   });
 }
 
+/* 'both' belongs in both lists, so the filters test what a piece can be rather
+   than sorting it into one bucket. */
 function matchesFilter(p, filter) {
   if (filter === 'all') return true;
   if (filter === 'ready') return p.availability === 'ready_now' || p.availability === 'both';
@@ -2153,7 +2185,8 @@ function renderView() {
   if (state.view === 'home') renderHome();
   else heroStopTimer();
   if (state.view === 'collection') renderListing();
-  if (state.view === 'product') renderProduct();
+  if (state.view === 'product') { renderProduct(); watchBuyButton(); }
+  else renderBuyBar();
   renderTitle();
 }
 
@@ -2185,6 +2218,25 @@ function renderTitle() {
   document.title = blank(name) ? SITE_TITLE : name + ' — Meraki by Saima';
 }
 
+/* What a collection says for itself: the line under its name on the homepage,
+   when a campaign points at it. The same words in the second place they apply,
+   and nothing at all where there are none. */
+function collectionLine(collection) {
+  var c = activeCampaigns().filter(function (x) {
+    return campaignHref(x) === '#/collection/' + collection.slug;
+  })[0];
+  return c && !blank(c.subheading) ? c.subheading : '';
+}
+
+/* Whether filtering these pieces would do anything. When every one of them is
+   made to order, one button changes nothing and the other empties the page. */
+function filtersUseful(collection) {
+  var list = PRODUCTS.filter(function (p) { return inCollection(p, collection); });
+  return ['ready', 'mto'].every(function (f) {
+    return list.some(function (p) { return matchesFilter(p, f); });
+  });
+}
+
 function renderListing() {
   var collection = state.collection ? findCollectionBySlug(state.collection) : null;
   var edit = state.edit ? findEditBySlug(state.edit) : null;
@@ -2207,7 +2259,8 @@ function renderListing() {
      Hidden entirely otherwise — an empty element would still take space. */
   var sub = byId('sale-subheading');
   if (sub) {
-    var subText = saleCopy ? saleCopy.subheading : '';
+    var subText = saleCopy ? saleCopy.subheading
+      : edit ? edit.subtitle : collection ? collectionLine(collection) : '';
     sub.textContent = subText;
     sub.classList.toggle('hidden', blank(subText));
   }
@@ -2229,7 +2282,8 @@ function renderListing() {
     : PRODUCTS.filter(function (p) {
         return inCollection(p, collection) && matchesFilter(p, state.filter);
       });
-  byId('filters').classList.toggle('hidden', missing || !!state.edit || !!onSale);
+  byId('filters').classList.toggle('hidden', waiting || missing || !!state.edit || !!onSale
+    || (state.filter === 'all' && !filtersUseful(collection)));
   /* Four across leaves these numbers with one or two pieces stranded on a row
      of their own; three divides them evenly, or nearly. */
   var three = [3, 5, 6, 9].indexOf(shown.length) !== -1;
@@ -2339,6 +2393,68 @@ function renderBackLink(p) {
   link.textContent = '← ' + target.label;
 }
 
+function specValuesOf(p, key) {
+  var row = p.specs.filter(function (r) { return r.key === key; })[0];
+  return row ? row.values : [];
+}
+
+/* What to show someone after this piece: its own collection first, then pieces
+   for the same kind of occasion, then whatever is nearest in price. It was the
+   first four in the catalogue, whichever piece was open. */
+function relatedTo(p) {
+  var mine = {}, occasions = specValuesOf(p, 'occasion');
+  p.collections.forEach(function (n) { mine[collectionSlug(n)] = true; });
+  return PRODUCTS.filter(function (x) { return x.id !== p.id; }).map(function (x, i) {
+    var together = x.collections.some(function (n) { return mine[collectionSlug(n)]; });
+    var alike = specValuesOf(x, 'occasion').some(function (o) { return occasions.indexOf(o) !== -1; });
+    return { p: x, i: i, together: together, rank: (together ? 2 : 0) + (alike ? 1 : 0),
+      gap: Math.abs((x.priceValue || 0) - (p.priceValue || 0)) };
+  }).sort(function (a, b) {
+    return b.rank - a.rank || a.gap - b.gap || a.i - b.i;
+  }).slice(0, 4);
+}
+
+/* The price and the button, for a phone that has scrolled past them.
+ *
+ * It never sits over the cookie question: that is answered first, and two bars
+ * would be half a small screen. Whether the page's own button can be seen is
+ * the browser's to say; without that answer the bar simply stays away. */
+var buybar = { due: false, watch: null, addedAt: 0 };
+
+function renderBuyBar() {
+  var p = state.view === 'product' ? findProductBySlug(state.slug) : null;
+  var on = !!p && buybar.due && byId('consent').classList.contains('hidden');
+  byId('buybar').classList.toggle('hidden', !on);
+  document.body.classList.toggle('has-buybar', on);
+  if (!p) return;
+  var main = byId('pdp-add');
+  byId('buybar-name').textContent = p.name;
+  byId('buybar-price').innerHTML = p.isOnSale
+    ? '<s class="was">' + esc(p.regularPrice) + '</s> <span class="now">' + esc(p.price) + '</span>'
+    : esc(p.price);
+  var add = byId('buybar-add');
+  add.dataset.state = main.dataset.state;
+  add.textContent = main.dataset.state === 'added' ? 'View inquiry' : main.textContent;
+}
+
+if (window.IntersectionObserver) {
+  buybar.watch = new IntersectionObserver(function (entries) {
+    var last = entries[entries.length - 1];
+    /* No size means the page is not showing the button at all, which is not the
+       same as having scrolled past it. */
+    buybar.due = !last.isIntersecting && last.boundingClientRect.width > 0;
+    renderBuyBar();
+  });
+}
+
+/* Asked afresh for each piece opened. The observer reports changes, and a button
+   that goes from "not shown" to "shown, but further down" has not changed. */
+function watchBuyButton() {
+  if (!buybar.watch) return;
+  buybar.watch.unobserve(byId('pdp-add'));
+  buybar.watch.observe(byId('pdp-add'));
+}
+
 function renderProduct() {
   var p = findProductBySlug(state.slug);
 
@@ -2363,6 +2479,7 @@ function renderProduct() {
     pdp.classList.add('hidden');
     also.classList.add('hidden');
     byId('pdp-seen').classList.add('hidden');
+    renderBuyBar();
     return;
   }
   stateEl.classList.add('hidden');
@@ -2380,7 +2497,6 @@ function renderProduct() {
     renderedSlug = state.slug;
   }
 
-  var others = PRODUCTS.filter(function (x) { return x.id !== p.id; });
   var shots = p.images;
   if (state.shot >= shots.length) state.shot = 0;
 
@@ -2465,6 +2581,11 @@ function renderProduct() {
   byId('pdp-status').textContent = p.availabilityLabel;
   byId('pdp-dot').style.background = p.dot;
   byId('pdp-desc').textContent = p.description;
+  byId('pdp-desc').classList.toggle('hidden', blank(p.description));
+  var facts = specValuesOf(p, 'fabric').concat(specValuesOf(p, 'pieces')).join(' · ');
+  byId('pdp-facts').textContent = facts;
+  byId('pdp-facts').classList.toggle('hidden', blank(facts));
+  byId('pdp-seen-jump').classList.toggle('hidden', !p.customerPhotos.length);
 
   /* Nothing to say about timing means no line — an empty <p> would still take
      its place in the flex column and leave a gap under the button. The helper
@@ -2509,20 +2630,29 @@ function renderProduct() {
   add.dataset.state = inBag ? 'added' : (ready ? 'ready' : 'idle');
   add.textContent = inBag ? 'In your inquiry ✓' : (ready ? 'Add to inquiry' : 'Select a size');
   add.disabled = inBag;
+  byId('pdp-go').classList.toggle('hidden', !inBag);
+  renderBuyBar();
 
   /* With nothing to suggest, the heading and the See More below it would be a
      section about nothing, so the whole block goes. */
-  also.classList.toggle('hidden', others.length === 0);
+  var picks = relatedTo(p);
+  also.classList.toggle('hidden', picks.length === 0);
   /* Same reasoning as the thumbnail strip: these four pieces are a property of
      the piece being looked at, not of the photograph chosen within it, so
      choosing a photograph must not tear them down and fetch them again. */
   var related = byId('pdp-related');
-  var relatedPieces = others.slice(0, 4);
+  var relatedPieces = picks.map(function (r) { return r.p; });
   var relatedKey = relatedPieces.map(function (x) { return x.id; }).join('|');
   if (related.dataset.related !== relatedKey) {
     related.dataset.related = relatedKey;
     related.innerHTML = relatedPieces.map(function (x) { return cardHTML(x, true); }).join('');
   }
+  /* Named for the collection only when everything under the name is in it. */
+  var home = picks.length && picks.every(function (r) { return r.together; })
+    ? findCollectionBySlug(p.collections[0]) : null;
+  if (home && !relatedPieces.every(function (x) { return inCollection(x, home); })) home = null;
+  byId('pdp-also-title').textContent = home ? 'More from ' + home.name : 'You may also like';
+  byId('pdp-more').dataset.nav = home ? '#/collection/' + home.slug : '#/collection';
 }
 
 /* ---------- inquiry ---------- */
@@ -2626,9 +2756,13 @@ function bagRowHTML(b, i) {
   if (!blank(b.size)) bits.push('Size ' + esc(b.size));
   var line = bits.join(' · ');
 
-  return '<div class="bagrow"><div class="thumb">' +
-    (p ? imgHTML(p.images[0], '92px', 'loading="lazy" decoding="async"') : '') + '</div>' +
-    '<div class="info"><p class="name">' + esc(name) + '</p>' +
+  /* Both lead back to the piece, for a last look before sending. One stop for a
+     keyboard: the picture repeats the name's link, so it is left out of the
+     tab order and unnamed. */
+  var open = p ? '<a href="' + productPath(p) + '"' : '';
+  return '<div class="bagrow">' + (p ? open + ' class="thumb" tabindex="-1" aria-hidden="true">' : '<div class="thumb">') +
+    (p ? imgHTML(p.images[0], '92px', 'loading="lazy" decoding="async"') : '') + (p ? '</a>' : '</div>') +
+    '<div class="info"><p class="name">' + (p ? open + '>' + esc(name) + '</a>' : esc(name)) + '</p>' +
     (line ? '<p class="price' + (p && p.isOnSale ? ' onsale' : '') + '">' + line + '</p>' : '') +
     '<p class="status" style="margin-top:2px">' + esc(p ? p.availabilityLabel : '') + '</p></div>' +
     '<button class="remove" data-remove="' + i + '" aria-label="Remove ' + esc(name) + ' from your inquiry">Remove</button></div>';
@@ -2674,6 +2808,8 @@ function renderBag() {
   /* Never re-enable mid-flight: renderBag runs for reasons unrelated to the
      submission, and an enabled button during a request invites a second one. */
   submit.disabled = n === 0 || submitting;
+  /* A button that cannot be pressed has to say what it is waiting for. */
+  byId('inq-empty-note').classList.toggle('hidden', n > 0);
   /* Added while the last inquiry was still on its way, so it was not part of it. */
   byId('inq-more').classList.toggle('hidden', n === 0);
 }
@@ -3414,6 +3550,7 @@ function showConsentBanner(show) {
   /* The banner sits over the foot of the screen, which on a phone is where a
      campaign's button is. The stylesheet lifts that button by this much. */
   document.body.style.setProperty('--consent-h', show ? el.offsetHeight + 'px' : '0px');
+  renderBuyBar();
 }
 
 /* Meta's own switch, beside our refusal to send. Its script is still on the page
@@ -3874,7 +4011,23 @@ document.addEventListener('click', function (e) {
     return;
   }
 
-  if (e.target.closest('#pdp-add')) {
+  if (e.target.closest('#pdp-seen-jump')) {
+    var seenTitle = byId('pdp-seen-title');
+    byId('pdp-seen').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    seenTitle.setAttribute('tabindex', '-1');
+    seenTitle.focus({ preventScroll: true });
+    return;
+  }
+
+  /* The bar's button is the page's button, until the piece is in the inquiry.
+     Then it leads there — but not on the second half of a double tap. */
+  var bar = e.target.closest('#buybar-add');
+  if (bar && bar.dataset.state === 'added') {
+    if (Date.now() - buybar.addedAt > 600) location.hash = '#/inquiry';
+    return;
+  }
+
+  if (bar || e.target.closest('#pdp-add')) {
     var p = findProductBySlug(state.slug);
     syncBag();
     if (!p || state.bag.some(function (b) { return b.id === p.id; })) return;
@@ -3886,7 +4039,11 @@ document.addEventListener('click', function (e) {
        the bag, a size still to choose — reports nothing. One piece per add;
        the bag holds a piece once and the guard above is what enforces it. */
     oaiContentsEvent('items_added', p, { quantity: 1 });
+    buybar.addedAt = Date.now();
     saveBag(); renderProduct(); renderBag();
+    /* The button just pressed is now switched off, which would drop a keyboard
+       back at the top of the page. */
+    if (!bar) byId('pdp-go').focus({ preventScroll: true });
   }
 });
 
@@ -3926,6 +4083,13 @@ function unavailableMessage(id) {
   var p = blank(id) ? null : findProduct(id);
   return (p ? p.name + ' is' : 'One of these pieces is')
     + ' no longer available. Please remove it and try again.';
+}
+
+function renderSentLooks(ids) {
+  var names = ids.map(function (id) { var p = findProduct(id); return p ? p.name : ''; }).filter(Boolean);
+  var el = byId('inq-sent-looks');
+  el.textContent = names.length ? 'You asked about: ' + names.join(', ') + '.' : '';
+  el.classList.toggle('hidden', !names.length);
 }
 
 /* The bag is cleared and the thank-you shown only after the server has
@@ -3978,6 +4142,7 @@ byId('inquiry-form').addEventListener('submit', function (e) {
       /* What was sent, and only that. The visitor may have gone on browsing
          while it was on its way and added something else. */
       var sentIds = payload.items.map(function (i) { return i.product_id; });
+      renderSentLooks(sentIds);
       syncBag();
       state.bag = state.bag.filter(function (b) {
         var p = findBagProduct(b.id);

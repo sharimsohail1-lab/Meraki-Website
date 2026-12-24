@@ -311,7 +311,7 @@
   <section class="cta">
     <p class="eyebrow">Personal service</p>
     <h2>Choose the pieces you love. We will take care of the rest.</h2>
-    <button class="pill pill-accent" data-nav="#/collection">Begin an inquiry</button>
+    <button class="pill pill-accent" data-nav="#/collection">Browse the collection</button>
   </section>
 </div>
 
@@ -320,8 +320,9 @@
   <!-- The heading carries the collection's own name on a collection route, and
        the general title everywhere else. Written by renderListing(). -->
   <h1 class="page" id="collection-title">The Collection</h1>
-  <!-- A sale campaign's own line, on the sale page and only when exactly one
-       campaign is behind everything shown. Written by renderListing(). -->
+  <!-- The page's own line: a sale campaign's, when exactly one is behind
+       everything shown; an edit's; or the homepage campaign's for this
+       collection. Written by renderListing(), and absent when there is none. -->
   <p class="lede sale-sub hidden" id="sale-subheading"></p>
   <p class="subtle" id="collection-count"></p>
   <div class="filters" id="filters" role="group" aria-label="Filter the collection">
@@ -368,14 +369,17 @@
       <div class="main"><img id="pdp-hero" alt="Meraki look" decoding="async"
            role="button" tabindex="0" aria-label="View this piece larger"></div>
       <div class="thumbs" id="pdp-thumbs"></div>
+      <button class="textlink seen-jump hidden" id="pdp-seen-jump" type="button">See it on a customer</button>
     </div>
     <div class="pdp-info">
       <div style="display:flex;flex-direction:column;gap:10px">
         <h1 class="pname" id="pdp-name"></h1>
         <p class="pprice" id="pdp-price"></p>
         <p class="pstatus"><span class="dot" id="pdp-dot"></span><span id="pdp-status"></span></p>
+        <!-- What it is made of and what comes with it, from the specification
+             further down: the two facts a price means little without. -->
+        <p class="pfacts hidden" id="pdp-facts"></p>
       </div>
-      <p class="desc" id="pdp-desc"></p>
       <div style="display:flex;flex-direction:column;gap:12px;padding-top:6px" id="pdp-size-block">
         <div class="sizes-head">
           <p class="label">Size</p>
@@ -384,7 +388,14 @@
         <div class="sizes" id="pdp-sizes" role="group" aria-label="Choose a size"></div>
       </div>
       <button class="add" id="pdp-add" data-state="idle">Select a size</button>
+      <a class="textlink golink hidden" id="pdp-go" href="#/inquiry">View your inquiry</a>
+      <!-- Said beside the button rather than only on the form: it is here that
+           someone wonders whether pressing it buys something. The same promise
+           the form makes, and no more than that. -->
+      <p class="note">No payment now. Our team replies personally to confirm size, fabric and timing.</p>
       <p class="note" id="pdp-delivery"></p>
+      <!-- After the button. A long description used to push it off the screen. -->
+      <p class="desc" id="pdp-desc"></p>
       <div class="specs" id="pdp-specs"></div>
       <!-- The same note on every piece, so it is written here in the markup
            rather than by the renderer: nothing about it is product-specific,
@@ -410,9 +421,9 @@
   </section>
 
   <div class="also">
-    <p>You may also like</p>
+    <p id="pdp-also-title">You may also like</p>
     <div class="grid small" id="pdp-related"></div>
-    <div class="more-wrap"><button class="more" data-nav="#/collection">See more<span aria-hidden="true">→</span></button></div>
+    <div class="more-wrap"><button class="more" id="pdp-more" data-nav="#/collection">See more<span aria-hidden="true">→</span></button></div>
   </div>
 </div>
 
@@ -539,6 +550,7 @@
                     placeholder="Occasion, dates, alterations…" aria-describedby="err-note"></textarea>
           <span class="err hidden" id="err-note"></span>
         </label>
+        <p class="hint hidden" id="inq-empty-note">Choose at least one look first, so our team knows which pieces you are asking about. <a href="#/collection">Browse the collection</a></p>
         <button class="submit" id="inq-submit" type="submit" data-ready="false">Request these looks</button>
         <p class="err form-err hidden" id="inq-error" role="alert"></p>
         <p>No payment is taken now. We reply personally on WhatsApp or email.</p>
@@ -551,6 +563,8 @@
          instead of it. -->
     <p id="inq-default-note">Your inquiry has reached us. Our team will reply personally on WhatsApp or email to talk through sizing, fabric and timing.</p>
     <p id="inq-response-note"></p>
+    <!-- The looks that went, so there is something to check against. -->
+    <p class="sentlooks hidden" id="inq-sent-looks"></p>
     <button class="pill pill-dark hidden" id="inq-more" data-nav="#/inquiry">Ask about your other looks</button>
     <button class="pill pill-ghost sm" data-nav="#/collection">Continue browsing</button>
   </div>
@@ -574,6 +588,7 @@
       <p class="eyebrow">Our story</p>
       <p class="pull">Meraki — to leave a piece of yourself in what you make. Every panel is embroidered by hand, then cut for one woman at a time.</p>
       <p class="body">Saima works with a small atelier in Lahore. Silks and raw cottons are sourced by the bolt, embroideries are drawn to order, and nothing is produced in volume — which is why some pieces exist only once.</p>
+      <a class="textlink" href="#/collection">See the collection</a>
     </div>
   </section>
 </div>
@@ -604,7 +619,7 @@
     and no payment is taken here, so we never see card details.</p>
   <p>What you write in an inquiry is used to answer you. It is separate from the advertising
     measurement described below: your name, phone number and email address are not sent to Meta or
-    OpenAI, and are not used to help them recognise you.</p>
+    OpenAI, and are not used to help them recognize you.</p>
 
   <h2>What the site stores in your browser</h2>
   <p>Your inquiry list is kept in your own browser's local storage so it survives a refresh. So is
@@ -625,7 +640,7 @@
   <p><strong>We do not send these providers your name, phone number, email address, your message,
     or anything else from an inquiry.</strong> When an inquiry is sent successfully we tell them
     that one happened, and nothing about who sent it or what it contained. We do not use your email
-    address or phone number to help them recognise you, and we do not upload customer lists to
+    address or phone number to help them recognize you, and we do not upload customer lists to
     them.</p>
   <p>We use this for one thing: seeing which advertising brings people to the site and leads to an
     inquiry, so a small budget can be spent sensibly. If you decline, none of it is loaded and none
@@ -665,7 +680,7 @@
       inquiry list and your cookie choice.</li>
   </ul>
   <p>Depending on where you live you may have additional rights over your information. Ask us and
-    we will do our best to honour them.</p>
+    we will do our best to honor them.</p>
 
   <h2>Children</h2>
   <p>This site is meant for adults shopping for clothing. We do not knowingly collect information
@@ -682,6 +697,13 @@
 </div>
 
 </main>
+
+<!-- The piece's price and button, kept in reach on a phone once the button on
+     the page has scrolled away. Written by renderBuyBar(). -->
+<div class="buybar hidden" id="buybar" role="region" aria-label="This piece">
+  <div class="buybar-copy"><p class="name" id="buybar-name"></p><p class="price" id="buybar-price"></p></div>
+  <button class="add" id="buybar-add" type="button">Add to inquiry</button>
+</div>
 
 <footer>
   <div class="fcols">

@@ -83,6 +83,13 @@ the same document under two names: edit both.
     `manual`. Anything new kept there goes through `stampHistory`, which merges.
   - **The submission id** is stored as `uuid|fingerprint`. An identical retry reuses it, and an
     edited form gets a new one, because the database keeps the first version it saw of an id.
+  - **The sticky buy bar** (`renderBuyBar`, below 700px, where the piece page stacks) mirrors
+    `#pdp-add` and shows once that button is off screen. It never shares the screen with the
+    cookie banner. Any state the main button gains, the bar has to be given too.
+  - **Related pieces** come from `relatedTo()`: same collection, then same occasion, then nearest
+    price. The heading names the collection only when all four belong to it.
+  - **A collection's introductory line** is the subheading of the homepage campaign that points at
+    it. There is no separate field for it in the App.
 - **Images go through Vercel's optimizer** (`/_vercel/image`, WebP, quality 85, kept a year) so
   Supabase serves each photograph once per size.
   - `IMAGE_WIDTHS` and `IMAGE_QUALITY` in `script.js` must equal `images.sizes` and

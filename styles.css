@@ -38,6 +38,12 @@ input,textarea{font-family:inherit}
 .textlink{font:400 10.5px/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;
   border-bottom:1px solid rgba(110,20,54,.35);padding-bottom:5px;align-self:flex-start}
 
+/* Small type, full-size target: the tap area reaches past the words without
+   moving anything around them. */
+.textlink,.back,.bagrow .remove,.fcol .linklike{position:relative}
+.textlink::after,.back::after,.bagrow .remove::after{content:'';position:absolute;
+  left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)}
+
 /* header */
 header{position:sticky;top:0;z-index:60;background:rgba(251,248,244,.9);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(42,31,34,.09)}
@@ -112,7 +118,17 @@ header{position:sticky;top:0;z-index:60;background:rgba(251,248,244,.9);
 /* Wider than the 899px split the rest of the page uses: the links share their row
    with the wordmark here, and below this the last of them did not fit. */
 @media(max-width:1199px){.hdr nav{display:none}.mobnav{display:flex}}
-@media(min-width:900px) and (max-width:1199px){.mobnav{justify-content:center}}
+/* Drawn in far enough that the usual four fit a phone. With a sale or an edit
+   beside them the strip scrolls, as before. */
+@media(max-width:430px){.mobnav{gap:14px;justify-content:space-between}
+  .mobnav .navlink{letter-spacing:.07em;font-size:10.5px}}
+@media(max-width:380px){.mobnav{gap:9px}.mobnav .navlink{letter-spacing:.02em;font-size:10px}}
+/* A sale adds a fifth. */
+@media(max-width:460px){
+  .mobnav:has(#mob-sale-nav:not(.hidden)){gap:clamp(5px,1.8vw,9px);justify-content:space-between}
+  .mobnav:has(#mob-sale-nav:not(.hidden)) .navlink{letter-spacing:.02em;font-size:10px}
+  .mobnav:has(#mob-sale-nav:not(.hidden)) .mobnav-btn{gap:5px}
+}
 
 /* Collections menu. A quiet card in the site's own paper and rule weights —
    the header stays type, not chrome. */
@@ -225,15 +241,15 @@ h1.display em{font-style:italic;color:var(--plum)}
 /* sections */
 .section{padding:clamp(56px,8vw,120px) var(--pad)}
 .sec-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:clamp(30px,4vw,54px)}
+.sec-head .textlink{align-self:auto}
 h2.serif{margin:0;font:300 clamp(26px,3.4vw,44px)/1.1 var(--serif);letter-spacing:.01em}
 
 /* product grid */
 /* Fixed counts rather than as many as fit: a wide screen gets larger photographs,
    not six small ones. The widths these come to are CARD_SIZES in script.js. */
-.grid{display:grid;grid-template-columns:1fr;
-  gap:clamp(26px,3vw,44px) clamp(16px,2vw,28px)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(26px,3vw,44px) clamp(12px,2vw,28px)}
 .grid.small{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,2.4vw,34px) clamp(12px,2vw,28px)}
-@media(min-width:641px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:900px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .grid.small{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:1200px){.grid:not(.grid-3){grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -243,6 +259,10 @@ h2.serif{margin:0;font:300 clamp(26px,3.4vw,44px)/1.1 var(--serif);letter-spacin
 .card .shot img{width:100%;height:100%;object-fit:cover;object-position:50% 18%;
   transition:transform 1.1s cubic-bezier(.2,.7,.2,1)}
 .card:hover .shot img{transform:scale(1.045)}
+/* The second photograph, laid over the first. Added by script.js on hover. */
+.card .shot .second{position:absolute;inset:0;opacity:0;
+  transition:opacity .45s,transform 1.1s cubic-bezier(.2,.7,.2,1)}
+.card:hover .shot .second.in{opacity:1}
 .card .meta{display:flex;flex-direction:column;gap:6px}
 .name{margin:0;font:400 17px/1.2 var(--serif);letter-spacing:.1em}
 .price{margin:0;font:300 12.5px/1 var(--sans);color:var(--muted)}
@@ -274,8 +294,20 @@ h2.serif{margin:0;font:300 clamp(26px,3.4vw,44px)/1.1 var(--serif);letter-spacin
 
 /* The sale page's own line, under its heading. */
 .sale-sub{margin:10px 0 0;max-width:52ch}
-.status{margin:3px 0 0;display:flex;align-items:center;gap:7px;font:300 9.5px/1.4 var(--sans);
-  letter-spacing:.17em;text-transform:uppercase;color:var(--soft)}
+.status{margin:3px 0 0;display:flex;align-items:center;gap:7px;font:400 11px/1.4 var(--sans);
+  letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
+/* Two across on a phone. The name gives up size and most of its spacing so that
+   a long one takes two lines, not four. */
+@media(max-width:640px){
+  .grid .card{gap:11px}
+  #filters{gap:7px}
+  #filters button{padding:12px 13px;letter-spacing:.06em}
+  .bag .bagrow{gap:14px}
+  .bagrow .name{letter-spacing:.04em}
+  .grid .name{font-size:16px;letter-spacing:.03em}
+  .grid .status{letter-spacing:.05em;align-items:baseline}
+  .grid .dot{position:relative;top:-1px}
+}
 .dot{width:5px;height:5px;border-radius:999px;flex:0 0 auto}
 
 /* story + mto */
@@ -296,7 +328,7 @@ h2.serif{margin:0;font:300 clamp(26px,3.4vw,44px)/1.1 var(--serif);letter-spacin
 .mto-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
 .cta{background:var(--ink);color:#F6EFE7;padding:clamp(58px,8vw,120px) var(--pad);text-align:center;
   display:flex;flex-direction:column;align-items:center;gap:26px}
-.cta .eyebrow{color:rgba(246,239,231,.55)}
+.cta .eyebrow{color:rgba(246,239,231,.78)}
 .cta h2{margin:0;max-width:20ch;font:300 clamp(28px,4vw,52px)/1.2 var(--serif)}
 .pill-accent{border:none;background:var(--plum);color:#fff;padding:17px 38px}
 .pill-accent:hover{opacity:.86}
@@ -338,8 +370,11 @@ h1.page{margin:0 0 8px;font:300 clamp(32px,4.6vw,58px)/1.1 var(--serif)}
 @media(min-width:700px){.gallery{flex-basis:300px}.pdp-info{flex-basis:280px}}
 h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacing:.08em}
 .pprice{margin:0;font:300 17px/1 var(--sans)}
-.pstatus{margin:5px 0 0;display:flex;align-items:center;gap:8px;font:300 10px/1.4 var(--sans);
-  letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.pfacts{margin:4px 0 0;font:300 14px/1.6 var(--sans);color:var(--muted)}
+.golink{padding-top:4px}
+.seen-jump{border-width:0 0 1px;background:transparent;color:var(--plum);padding:9px 0 6px}
+.pstatus{margin:5px 0 0;display:flex;align-items:center;gap:8px;font:400 11px/1.4 var(--sans);
+  letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .desc{margin:0;font:300 14.5px/1.9 var(--sans);color:var(--muted);text-wrap:pretty}
 /* The right-hand note comes from Website Settings and is written by Saima, so
    its length is not something this stylesheet can assume. It wraps under the
@@ -406,8 +441,10 @@ h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacin
 .bagcol{flex:1 1 400px;display:flex;flex-direction:column;min-width:0}
 .bag{display:flex;flex-direction:column}
 .bagrow{display:flex;gap:20px;padding:20px 0;border-top:1px solid rgba(42,31,34,.13)}
-.bagrow .thumb{flex:0 0 92px;aspect-ratio:3/4;background:var(--stone);overflow:hidden}
+.bagrow .thumb{align-self:flex-start;flex:0 0 92px;aspect-ratio:3/4;background:var(--stone);overflow:hidden}
 .bagrow .thumb img{width:100%;height:100%;object-fit:cover;object-position:50% 15%}
+.bagrow a.name,.bagrow .name a{color:inherit}
+.bagrow .name a:hover{color:var(--plum)}
 .bagrow .info{flex:1 1 auto;display:flex;flex-direction:column;gap:6px}
 
 /* A reduced piece in the inquiry. The same vocabulary as a card — struck
@@ -472,6 +509,9 @@ h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacin
 .thanks{min-height:56vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:22px}
 .thanks h1{margin:0;font:300 clamp(32px,4.4vw,56px)/1.15 var(--serif)}
 .thanks p{margin:0;max-width:40ch;font:300 15px/1.9 var(--sans);color:var(--muted)}
+.thanks .sentlooks{font-size:14px;color:var(--soft)}
+.form p.hint{margin:0;font-size:12.5px;color:var(--muted)}
+.form p.hint a{text-decoration:underline;text-underline-offset:2px}
 .pill-ghost.sm{padding:15px 32px}
 .onward{display:inline-block}
 #collection-retry,#pdp-retry{margin-bottom:40px}
@@ -517,6 +557,7 @@ h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacin
 footer{border-top:1px solid rgba(42,31,34,.11);padding:clamp(44px,5vw,72px) var(--pad) 34px;
   display:flex;flex-direction:column;gap:clamp(32px,4vw,54px)}
 .fcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:34px}
+@media(min-width:700px){.fcols{grid-template-columns:1.6fr 1fr 1fr 1fr}}
 .fcol{display:flex;flex-direction:column;gap:11px}
 /* align-self is load-bearing: .fcol is a flex column, so the default
    align-items:stretch was overriding width:auto and pulling the logo to the
@@ -535,6 +576,7 @@ footer{border-top:1px solid rgba(42,31,34,.11);padding:clamp(44px,5vw,72px) var(
   align-self:flex-start;mix-blend-mode:multiply;
   margin-left:calc(3.3px - var(--logo-h) * 0.159)}
 .fcol .blurb{margin:0;max-width:26ch;font:300 12.5px/1.8 var(--sans);color:var(--soft)}
+.fcols a:not(:has(img)),.fcols .fcol .linklike,.fcols .fcol .line{padding:5px 0;margin:-3px 0}
 .fcol .head{margin:0 0 4px;font:300 10px/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--soft)}
 .fcol a,.fcol .line{font:300 13px/1.7 var(--sans);color:var(--ink);margin:0}
 .copyright{margin:0;font:300 11px/1 var(--sans);letter-spacing:.14em;color:var(--faint)}
@@ -555,7 +597,8 @@ footer{border-top:1px solid rgba(42,31,34,.11);padding:clamp(44px,5vw,72px) var(
 /* Understated rather than a black box: the site's own ground colour, deepened,
    so the photograph sits in the same world as the rest of the page. */
 .lb{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
-  background:rgba(28,20,22,.975);padding:clamp(12px,3vw,40px)}
+  background:rgb(28,20,22);padding:clamp(12px,3vw,40px)}
+@media(min-width:900px){.lb{padding-bottom:64px}}
 .lb-stage{flex:1 1 auto;height:100%;display:flex;align-items:center;justify-content:center;
   /* auto, not hidden: a pinch-zoomed photograph has somewhere to be panned to */
   overflow:auto;-webkit-overflow-scrolling:touch}
@@ -581,7 +624,7 @@ footer{border-top:1px solid rgba(42,31,34,.11);padding:clamp(44px,5vw,72px) var(
 
 /* The gallery photographs advertise that they open. */
 #pdp-hero{cursor:zoom-in}
-#pdp-thumbs button{cursor:zoom-in}
+#pdp-thumbs button{cursor:pointer}
 
 @media(max-width:640px){
   /* Out of the way of the picture, and still comfortably reachable. */
@@ -734,7 +777,7 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
 
 /* The footer's preferences control is a button because it opens a choice
    rather than going anywhere, but it should read as the links beside it. */
-.fcol .linklike{align-self:flex-start;padding:0;border:0;background:none;cursor:pointer;
+.fcol .linklike{align-self:flex-start;border:0;background:none;cursor:pointer;
   font:300 13px/1.7 var(--sans);color:var(--ink);text-align:left}
 .fcol .linklike:hover{color:var(--plum)}
 .fcol .linklike:focus-visible{outline:2px solid var(--plum);outline-offset:3px}
@@ -792,6 +835,23 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
   .consent-actions{width:100%;gap:8px}
   .consent-btn{flex:1 1 0;padding:0 10px;min-height:44px}
 }
+
+/* The piece's price and button on a phone, once the page's own have scrolled
+   away. From 700px the details stay beside the photographs, so it is not needed.
+   Under the header's menus and the cookie question, never over them. */
+.buybar{display:none}
+@media(max-width:699px){
+  .buybar:not(.hidden){display:flex;align-items:center;gap:14px;position:fixed;left:0;right:0;bottom:0;z-index:50;
+    padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom,0px));
+    background:var(--ground);border-top:1px solid rgba(42,31,34,.13);animation:mkIn .25s both}
+  .buybar-copy{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:5px}
+  .buybar .name{font-size:16px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .buybar .price{font-size:13px}
+  .buybar .add{flex:0 0 auto;width:auto;margin:0;padding:16px 20px;letter-spacing:.14em}
+  /* So the end of the footer can still be read above it. */
+  body.has-buybar footer{padding-bottom:104px}
+}
+@media(prefers-reduced-motion:reduce){.buybar:not(.hidden){animation:none}}
 
 /* ---------- hero carousel ---------- */
 
@@ -1088,7 +1148,7 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
   /* Margin rather than padding, so the line's box shares the exact left edge
      with the title and subtitle beneath it rather than merely looking as if
      it does — with the same optical nudge the wide screen uses. */
-  .campaign-tagline{margin:0 var(--pad) 8px}
+  .campaign-tagline{margin:0 var(--pad) 8px;letter-spacing:clamp(.16em,calc((100vw - 300px)*.03),.28em)}
   /* The four gaps above the photograph are one composition: the block came
      down by tightening every one of them rather than by moving the saved
      space somewhere else. */
