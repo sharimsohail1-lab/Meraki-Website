@@ -199,6 +199,28 @@ function publicCrop(raw) {
   };
 }
 
+/* The app's smaller copies of a campaign picture, filed by longest side. Only
+   the sizes the app makes, only the fields the page reads, and only a copy whose
+   real size is known: the page tells the browser how wide each file is, and a
+   guess there makes it choose badly. Null when there are none, which is every
+   picture added before the app made copies. */
+var COPY_KEYS = ['560', '960', '1400'];
+
+function pixels(v) {
+  return typeof v === 'number' && isFinite(v) && v > 0 ? Math.round(v) : null;
+}
+
+function publicMediaVariants(raw) {
+  if (!isObject(raw)) return null;
+  var out = {};
+  COPY_KEYS.forEach(function (k) {
+    var v = isObject(raw[k]) ? raw[k] : {};
+    var url = text(v.public_url), width = pixels(v.width), height = pixels(v.height);
+    if (url && width && height) out[k] = { public_url: url, width: width, height: height };
+  });
+  return Object.keys(out).length ? out : null;
+}
+
 function publicCampaign(raw, ctx) {
   if (!isObject(raw)) return null;
 
@@ -215,6 +237,9 @@ function publicCampaign(raw, ctx) {
     media_url: mediaUrl,
     /* A poster is a still for a film. It means nothing over an image. */
     media_poster_url: mediaType === 'video' ? text(raw.media_poster_url) : null,
+    media_width: mediaType === 'image' ? pixels(raw.media_width) : null,
+    media_height: mediaType === 'image' ? pixels(raw.media_height) : null,
+    media_variants: mediaType === 'image' ? publicMediaVariants(raw.media_variants) : null,
     theme: oneOf(text(raw.theme), THEMES, 'default'),
     cta: resolveCta(raw, ctx),
     /* Absent means yes: a campaign written before the switch existed had a
@@ -558,5 +583,6 @@ module.exports.clampCount = clampCount;
 module.exports.publicSectionOrder = publicSectionOrder;
 module.exports.publicCampaign = publicCampaign;
 module.exports.publicCrop = publicCrop;
+module.exports.publicMediaVariants = publicMediaVariants;
 module.exports.publicSaleCampaign = publicSaleCampaign;
 module.exports.resolveCtaHref = resolveCtaHref;
