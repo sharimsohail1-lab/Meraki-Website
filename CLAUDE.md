@@ -129,6 +129,9 @@ the same document under two names: edit both.
   - A new section key must be added to `SECTION_KEYS` (server) **and** `SECTION_NODES`
     (client). Unknown keys are dropped silently.
   - Campaign CTAs are resolved server-side.
+  - A campaign picture's `media_width`, `media_height` and `media_variants` (keyed `560`, `960`,
+    `1400` by longest side, WebP or JPEG) are optional. They are used only when the optimizer
+    refuses. The Sale Edit's are not read: its picture is served as the master.
   - `sale_campaign` has one fixed destination (`#/sale`). It renders only when
     `show === true` **and** at least one visible product is on sale.
 - **Transitional mirrors are still emitted:** the singular `campaign` beside `campaigns[]`,

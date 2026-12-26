@@ -1794,6 +1794,16 @@ function campaignSlideHTML(c, i) {
  * and out of the accessibility tree rather than merely invisible. */
 var CAMPAIGN_SIZES = '(max-width:899px) 100vw, 47vw';
 
+/* The app's own smaller copies, for when the optimizer refuses. Empty for a
+   picture that has none, and the page then steps down to the original. */
+function campaignSrcset(c) {
+  var copies = c.media_variants;
+  if (!copies) return '';
+  var urls = {};
+  Object.keys(copies).forEach(function (k) { urls[k] = copies[k].public_url; });
+  return srcsetFrom(urls, c.media_url, c.media_width, c.media_height, copies);
+}
+
 function campaignMediaSlideHTML(c, i) {
   if (!hasArtwork(c)) return '<div class="hero-mslide" data-slide="' + i + '"></div>';
 
@@ -1804,7 +1814,7 @@ function campaignMediaSlideHTML(c, i) {
        campaign's film would be several downloads for one hero. */
     ? (c.media_poster_url
       ? '<img src="' + esc(c.media_poster_url) + '" alt="" loading="lazy" decoding="async">' : '')
-    : imgHTML({ src: c.media_url, alt: label, optimized: optimizedSrcset(c.media_url) },
+    : imgHTML({ src: c.media_url, alt: label, srcset: campaignSrcset(c), optimized: optimizedSrcset(c.media_url) },
       CAMPAIGN_SIZES,
       (i === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"') + ' decoding="async"');
 
