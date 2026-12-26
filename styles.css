@@ -375,6 +375,10 @@ h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacin
 .seen-jump{border-width:0 0 1px;background:transparent;color:var(--plum);padding:9px 0 6px}
 .pstatus{margin:5px 0 0;display:flex;align-items:center;gap:8px;font:400 11px/1.4 var(--sans);
   letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.pstatus-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;margin-top:5px}
+.pstatus-row .pstatus{margin:0}
+.share{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:var(--plum);padding:6px 0;align-self:auto}
+.share svg{flex:none;margin-top:-2px}
 .desc{margin:0;font:300 14.5px/1.9 var(--sans);color:var(--muted);text-wrap:pretty}
 /* The right-hand note comes from Website Settings and is written by Saima, so
    its length is not something this stylesheet can assume. It wraps under the

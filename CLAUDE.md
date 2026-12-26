@@ -100,6 +100,18 @@ the same document under two names: edit both.
     renditions, then to the master.
 - **Routes:** `#/product/<slug>`, `#/collection`, `#/collection/<slug>`, `#/edit/<slug>`,
   `#/sale`, `#/ready`, `#/made-to-order`, `#/inquiry`, `#/privacy`, `#/story`.
+- **`/product/<slug>` is the address a piece is shared by.** A rewrite in `vercel.json` sends it to
+  `api/products.js` as `?share=<slug>`, and `lib/share-page.js` answers with a small page: that
+  piece's photograph, name and price for messaging apps, and a script that sends a person on to
+  `#/product/<slug>`, keeping the query string.
+  - It is built from the same products as the catalogue. A hidden, archived or unknown piece gets a
+    404 with the site's general card, and the visitor still lands on "We couldn't find that piece".
+  - `findBySlug` there and `findProductBySlug` in `script.js` must resolve in the same order.
+  - No pixel runs on it, so the visit is reported once, by the storefront.
+  - The picture comes from the optimizer, which answers in JPEG unless the app asks for WebP. Its
+    width and quality must be in `vercel.json`'s `images`.
+  - The Share button gives out this address, always on the canonical host. Links inside the site stay
+    `#` links.
 - **`.vercelignore`** keeps documents, SQL, tests, tools and `img/source` off the public site.
   Never add `lib/`: the functions need it.
 - **The canonical host is `www.merakibysaima.com`**; the bare domain redirects to it.

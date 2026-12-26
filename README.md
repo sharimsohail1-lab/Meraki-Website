@@ -17,16 +17,17 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | `index.html` | Every view of the site. JavaScript shows one at a time. |
 | `styles.css` | All styling. Palette and spacing variables are at the top, under `:root`. |
 | `script.js` | Routing, rendering, the inquiry bag and form, cookie consent and both ad pixels. |
-| `api/products.js` | `GET /api/products`: the published catalogue, with sale prices already worked out. |
+| `api/products.js` | `GET /api/products`: the published catalogue, with sale prices already worked out. Also answers `/product/<slug>`. |
 | `api/site-settings.js` | `GET /api/site-settings`: contact details, homepage content and curated edits. |
 | `api/inquiries.js` | `POST /api/inquiries`: saves a customer's inquiry. The only thing the site writes. |
 | `lib/sales.js` | Decides which sale applies to a piece and what it costs. |
+| `lib/share-page.js` | The small page behind `/product/<slug>`, which gives a shared link its own preview. |
 | `lib/batch.js` | Splits large reads into groups so the catalogue can grow. |
 | `sql/` | The inquiry tables, run by hand in Supabase. See [sql/README.md](sql/README.md). |
 | `img/` | The logo, icons and editorial photographs that belong to the site itself. |
 | `img/source/` | Originals of those photographs. Not published. |
 | `tools/optimize-images.py` | Rebuilds `img/` from `img/source/`. Not used for product photographs. |
-| `vercel.json` | Image resizing, cache and security headers. |
+| `vercel.json` | Image resizing, the `/product/<slug>` address, cache and security headers. |
 | `.vercelignore` | What is kept out of the published site: documents, SQL, tests, tools and originals. |
 
 ## How a page gets its content
@@ -40,6 +41,15 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
    end.
 
 The browser never talks to the Supabase database.
+
+## Sharing a piece
+
+Every page of the site lives behind a `#`, which WhatsApp and Instagram never see, so those links all
+preview as the homepage. The **Share** button on a piece gives out `/product/<slug>` instead. A
+messaging app reads that piece's photograph, name and price there; a person who opens it goes straight
+to the piece. Older `#` links keep working, with the general preview.
+
+A message already sent keeps the price it had when it was sent.
 
 ## Photographs
 
@@ -78,7 +88,8 @@ repository or in browser code:
 | `SUPABASE_SERVICE_KEY` | The server-side key |
 
 The primary domain is `www.merakibysaima.com`; the bare domain redirects to it. The canonical link,
-Open Graph tags and structured data in `index.html`, plus `robots.txt` and `sitemap.xml`, all use the
+Open Graph tags and structured data in `index.html`, `SHARE_ORIGIN` in `script.js`, `SITE` in
+`lib/share-page.js`, plus `robots.txt` and `sitemap.xml`, all use the
 `www` form. If the primary domain changes, those change with it.
 
 ## Things with a date on them
