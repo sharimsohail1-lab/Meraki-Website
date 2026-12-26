@@ -511,6 +511,15 @@ function productPath(p) {
   return '#/product/' + esc(p.slug);
 }
 
+/* The address a piece is shared by. A messaging app never sees what follows a
+   #, so this one is a real page, answered by api/products.js, that carries the
+   piece's own photograph, name and price and leads back to productPath. */
+var SHARE_ORIGIN = 'https://www.merakibysaima.com';
+
+function shareUrl(p) {
+  return SHARE_ORIGIN + '/product/' + encodeURIComponent(p.slug);
+}
+
 /* Bags saved before ids and slugs were separated stored the slug under `id`.
    Resolving by id first and slug second keeps those inquiries intact without
    rewriting anything in storage. */
@@ -3911,6 +3920,49 @@ function applyRoute() {
   show('home');
 }
 
+/* ---------- sharing a piece ---------- */
+var shareReset = null;
+
+function sayShared() {
+  byId('pdp-share-label').textContent = 'Link copied';
+  clearTimeout(shareReset);
+  shareReset = setTimeout(function () { byId('pdp-share-label').textContent = 'Share'; }, 2500);
+}
+
+/* For a browser that will not let a page write to the clipboard, which includes
+   the ones built into some apps. Shown to be copied by hand as a last resort. */
+function copyByHand(url) {
+  var box = document.createElement('textarea');
+  box.value = url;
+  box.setAttribute('readonly', '');
+  box.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(box);
+  box.select();
+  var done = false;
+  try { done = document.execCommand('copy'); } catch (e) { /* asked for below */ }
+  document.body.removeChild(box);
+  byId('pdp-share').focus({ preventScroll: true });
+  if (done) sayShared();
+  else window.prompt('Copy this link', url);
+}
+
+function copyLink(url) {
+  if (!navigator.clipboard || !navigator.clipboard.writeText) { copyByHand(url); return; }
+  navigator.clipboard.writeText(url).then(sayShared, function () { copyByHand(url); });
+}
+
+/* The share sheet on a phone or tablet, where it is how people send things. A
+   computer's own is slower than pasting, so there the link is simply copied.
+   Closing the sheet is an answer, not a failure. */
+function sharePiece(p) {
+  var url = shareUrl(p);
+  var touch = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+  if (!touch || !navigator.share) { copyLink(url); return; }
+  navigator.share({ title: p.name, url: url }).catch(function (err) {
+    if (!err || err.name !== 'AbortError') copyLink(url);
+  });
+}
+
 /* ---------- events (delegated) ---------- */
 document.addEventListener('click', function (e) {
   if (!e.target || !e.target.closest) return;
@@ -4008,6 +4060,12 @@ document.addEventListener('click', function (e) {
     saveBag(); renderBag();
     /* The button that was pressed no longer exists. */
     byId('bag-label').focus();
+    return;
+  }
+
+  if (e.target.closest('#pdp-share')) {
+    var sharing = findProductBySlug(state.slug);
+    if (sharing) sharePiece(sharing);
     return;
   }
 

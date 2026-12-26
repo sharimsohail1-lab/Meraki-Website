@@ -2,6 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
   "trailingSlash": false,
+  "rewrites": [
+    { "source": "/product/:slug", "destination": "/api/products?share=:slug" }
+  ],
   "images": {
     "sizes": [320, 540, 800, 1080, 1440],
     "qualities": [85],

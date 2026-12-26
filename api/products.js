@@ -23,6 +23,7 @@
 
 var sales = require('../lib/sales.js');
 var batch = require('../lib/batch.js');
+var share = require('../lib/share-page.js');
 
 var SUPABASE_URL = process.env.SUPABASE_URL;
 var SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -614,6 +615,32 @@ function publicProduct(row) {
 }
 
 /* ---------------------------------------------------------------------------
+ * /product/<slug>, the address a piece is shared by. vercel.json sends it here
+ * as ?share=<slug>. It is answered from the same list as the catalogue, so a
+ * piece that is hidden or archived has no preview, and the price is the one the
+ * site shows. The page itself is in lib/share-page.js.
+ * ------------------------------------------------------------------------- */
+function sendSharePage(res, status, cacheControl, product, slug) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', cacheControl);
+  res.status(status).send(share.sharePage(product, slug));
+}
+
+function handleShare(res, slug) {
+  return readPublishedProducts()
+    .then(function (rows) {
+      var product = share.findBySlug((rows || []).map(publicProduct).filter(Boolean), slug);
+      sendSharePage(res, product ? 200 : 404, sales.pricedCacheControl(), product, slug);
+    })
+    .catch(function (err) {
+      if (console && console.error) console.error('[product page]', err && err.stack ? err.stack : err);
+      /* The visitor is still sent on: the storefront may well have the piece,
+         and has its own way of saying so when it does not. */
+      sendSharePage(res, 503, 'no-store', null, slug);
+    });
+}
+
+/* ---------------------------------------------------------------------------
  * Handler
  * ------------------------------------------------------------------------- */
 module.exports = function handler(req, res) {
@@ -622,6 +649,10 @@ module.exports = function handler(req, res) {
     res.status(405).json({ error: 'method_not_allowed' });
     return;
   }
+
+  /* A repeated parameter arrives as a list; the address's own is the last. */
+  var shared = [].concat((req.query && req.query.share) || []).pop();
+  if (shared) return handleShare(res, String(shared));
 
   return readPublishedProducts()
     .then(function (rows) {
