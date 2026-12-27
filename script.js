@@ -35,7 +35,7 @@ var AVAILABILITY = {
   ready_now:     { label: 'Ready now',                      dot: '#7A8B5A' },
   made_to_order: { label: 'Made to order',                  dot: '#A6802E' },
   both:          { label: 'Ready now · also made to order', dot: '#7A8B5A' },
-  /* Worked out by the server from the sizes left, never chosen in the app. */
+  /* Worked out by the server from what is left, never chosen in the app. */
   sold_out:      { label: 'Sold out',                       dot: '#8F8480' }
 };
 

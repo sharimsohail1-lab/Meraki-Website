@@ -75,7 +75,7 @@ test('hidden photographs and hidden collections stay hidden', async function () 
   assert.equal(piece.images.length, 1, 'a customer\'s photograph is not in the gallery');
 });
 
-test('a piece is sold out only when its sizes are known and all gone', async function () {
+test('sizes sell a piece out only when they are known and all gone', async function () {
   var shop = fake.createShop();
   var piece = shop.tables.products[0];
   var seen = async function (availability, sizes) {

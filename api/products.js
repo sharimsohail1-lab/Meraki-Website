@@ -37,13 +37,14 @@ var REQUEST_TIMEOUT_MS = 8000;
 var SIZE_ORDER = ['38', '40', '42', '44', '46', '48', '50', '52', 'Free Size'];
 
 /* Named so a new column cannot join the query by accident. website_status and
-   is_archived are read for the visibility check below and are never projected. */
+   is_archived are read for the visibility check below, and status only to tell
+   a sold piece with no sizes recorded. None of them is projected. */
 var PRODUCT_COLUMNS = [
   'id', 'sku', 'name', 'description_en', 'price',
   'collection_name', 'collection_names',
   'fabric', 'pieces', 'color', 'made', 'care',
   'slug', 'website_status', 'website_availability', 'website_published_at',
-  'size_inventory', 'is_archived'
+  'size_inventory', 'status', 'is_archived'
 ];
 
 /* Columns the app is still adding. Selecting a column Postgres does not have
@@ -526,13 +527,14 @@ function publicGarmentSpecs(row) {
   }).filter(Boolean);
 }
 
-/* Whether every size this piece was ever recorded in has gone. No sizes recorded,
-   or a count that cannot be read, is not knowing — and not knowing is not "sold". */
-function isSoldOut(sizeInventory) {
-  var inv = parseJson(sizeInventory);
-  if (!inv || typeof inv !== 'object' || Array.isArray(inv)) return false;
-  var labels = Object.keys(inv);
-  return labels.length > 0 && labels.every(function (s) { return parseInt(inv[s], 10) <= 0; });
+/* Whether every size this piece was ever recorded in has gone. A count that cannot
+   be read is not knowing, and not knowing is not "sold". With no sizes recorded at
+   all, a piece is sold only when Saima has marked it so. */
+function isSoldOut(row) {
+  var inv = parseJson(row.size_inventory);
+  var labels = inv && typeof inv === 'object' && !Array.isArray(inv) ? Object.keys(inv) : [];
+  if (!labels.length) return row.status === 'sold';
+  return labels.every(function (s) { return parseInt(inv[s], 10) <= 0; });
 }
 
 /* What the app published, corrected by what is left. "Ready now" with every size
@@ -542,7 +544,7 @@ function publicAvailability(row, sizes) {
   var chosen = row.website_availability;
   if (AVAILABILITY_VALUES.indexOf(chosen) === -1) return null;
   if (chosen === 'both' && !sizes.length) return 'made_to_order';
-  if (chosen === 'ready_now' && isSoldOut(row.size_inventory)) return 'sold_out';
+  if (chosen === 'ready_now' && isSoldOut(row)) return 'sold_out';
   return chosen;
 }
 
