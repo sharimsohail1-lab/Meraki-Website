@@ -144,6 +144,12 @@ the same document under two names: edit both.
 - **Transitional mirrors are still emitted:** the singular `campaign` beside `campaigns[]`,
   and `garment_details` beside `garment_specs`. Remove them only after the App confirms
   nothing reads them.
+- **Sale prices** are worked out here and in the App. Both test against the same
+  `sale-price-cases.json` (`test/fixtures/`). Change both copies together.
+- **Collections** come from `product_collections`. The names on the product row are used only for
+  a piece with no rows there, and `collection_name` only when no `collection_names` array is stored.
+- **New Arrivals:** `new_arrivals_selection` says which pieces, never the order. Show newest first.
+- **Availability:** `both` with no size in stock is published as `made_to_order`.
 - **Slugs:** `collectionSlug()` exists in both `api/products.js` and `script.js` and the two
   must stay identical. Product URLs also resolve `slug_aliases`, so old links keep working.
 - **Images:** App `variants` are keyed by the **longest side**, not the width. A `srcset`
@@ -201,8 +207,6 @@ the same document under two names: edit both.
 - **`sql/003_inquiry_sale_snapshot.sql`:** confirm it has been run (it requires 002 first).
   Until it runs, sale snapshots are not recorded, but inquiries still work. **Re-running 002 puts
   the older function back and silently stops the snapshots; run 003 again after it.**
-- **20 photographs have no App renditions** (13 gallery, 7 customer): the App skips them for JPEG
-  uploads. Harmless while the optimizer works; they are the heavy ones when it does not.
 - **Optional cleanup:** drop the legacy 6-argument
   `create_website_inquiry(uuid,text,text,text,text,jsonb)`.
 - **Older campaigns frame at `50% 50%`:** campaigns saved before the App cropper existed fall
