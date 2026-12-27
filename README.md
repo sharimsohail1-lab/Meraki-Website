@@ -23,6 +23,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | `lib/sales.js` | Decides which sale applies to a piece and what it costs. |
 | `lib/share-page.js` | The small page behind `/product/<slug>`, which gives a shared link its own preview. |
 | `lib/batch.js` | Splits large reads into groups so the catalogue can grow. |
+| `lib/reuse.js` | Lets requests that arrive together share one read. |
 | `sql/` | The inquiry tables, run by hand in Supabase. See [sql/README.md](sql/README.md). |
 | `img/` | The logo, icons and editorial photographs that belong to the site itself. |
 | `img/source/` | Originals of those photographs. Not published. |

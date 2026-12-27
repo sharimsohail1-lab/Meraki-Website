@@ -7,12 +7,15 @@ var products = require('../api/products.js');
 
 var visitor = 0;
 
+function from(address, type) {
+  return { 'x-forwarded-for': address, 'content-type': type || 'application/json' };
+}
+
 /* Each from an address of its own, so the limit on repeated tries stays out of
    the way of everything except its own test. */
 function send(body, over) {
   visitor += 1;
-  return fake.call(inquiries, Object.assign({ method: 'POST', body: body,
-    headers: { 'x-forwarded-for': 'visitor-' + visitor } }, over));
+  return fake.call(inquiries, Object.assign({ method: 'POST', body: body, headers: from('visitor-' + visitor) }, over));
 }
 
 function inquiry(ids, over) {
@@ -128,8 +131,51 @@ test('an incomplete or oversized inquiry never reaches the database', async func
 
 test('one address trying over and over is slowed down', async function () {
   var shop = fake.createShop();
-  var headers = { 'x-forwarded-for': 'the same visitor' };
+  var headers = from('the same visitor');
   var last;
   for (var i = 0; i < 9; i++) last = await send(inquiry([shop.tables.products[0].id]), { headers: headers });
   assert.equal(last.status, 429);
+});
+
+test('one connection is one visitor, whichever of its addresses it uses, and has an hourly limit', async function (t) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T15:00:00Z') });
+  fake.createShop();
+  var tries = async function (n, address) {
+    var slowed = 0;
+    for (var i = 0; i < n; i++) if ((await send(null, { headers: from(address(i)) })).status === 429) slowed += 1;
+    return slowed;
+  };
+  assert.equal(await tries(12, function (i) { return '2001:db8:7:1:' + i.toString(16) + '::5'; }), 4);
+  assert.equal(await tries(1, function () { return '2001:db8:7:2::5'; }), 0, 'the neighbours are not slowed');
+  assert.equal(await tries(12, function (i) { return '198.51.100.' + i; }), 0);
+
+  var slowed = 0;
+  for (var minute = 0; minute < 12; minute++) {
+    t.mock.timers.tick(61000);
+    slowed += await tries(5, function () { return '203.0.113.5'; });
+  }
+  assert.equal(slowed, 20, 'forty in the hour');
+  t.mock.timers.tick(61 * 60000);
+  assert.equal(await tries(5, function () { return '203.0.113.5'; }), 0);
+});
+
+test('only the site\'s own form is answered, and only text is taken from it', async function () {
+  var shop = fake.createShop();
+  var body = inquiry([shop.tables.products[0].id]);
+  for (var type of ['text/plain', 'application/x-www-form-urlencoded', 'text/plain; application/json']) {
+    assert.equal((await send(JSON.stringify(body), { headers: from('198.51.100.70', type) })).status, 415);
+  }
+  assert.equal((await send(undefined, { headers: { 'x-forwarded-for': '198.51.100.71' } })).status, 415);
+  assert.equal((await send(JSON.stringify(body), { headers: from('198.51.100.72', 'application/json; charset=utf-8') })).status, 201);
+
+  var odd = { toString: 1 };
+  for (var field of ['name', 'phone', 'state', 'preferred_size']) {
+    var asked = inquiry(body.items.map(function (i) { return i.product_id; }));
+    asked.customer[field] = odd;
+    assert.equal((await send(asked)).status, 400, field);
+  }
+  for (var whole of [null, [], 'x', 5, { customer: odd, items: odd }, { client_submission_id: odd }]) {
+    assert.equal((await send(whole)).status, 400);
+  }
+  assert.equal(shop.inquiries.length, 1);
 });

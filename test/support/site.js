@@ -19,6 +19,12 @@ function withStubPixels(source) {
     .replace(/^(var OPENAI_ADS_PIXEL_ID = ').*(';)$/m, '$1stub-openai$2');
 }
 
+/* The shop may have changed since the last request. */
+function run(fn, req, res) {
+  if (fn.forget) fn.forget();
+  return fn(req, res);
+}
+
 function serve() {
   var server = http.createServer(function (req, res) {
     var url = new URL(req.url, 'http://localhost');
@@ -29,7 +35,7 @@ function serve() {
     /* The one rewrite in vercel.json. */
     if (url.pathname.indexOf('/product/') === 0) {
       req.query = { share: decodeURIComponent(url.pathname.slice(9)) };
-      return FUNCTIONS['/api/products'](req, res);
+      return run(FUNCTIONS['/api/products'], req, res);
     }
     var fn = FUNCTIONS[url.pathname];
     if (fn) {
@@ -38,7 +44,7 @@ function serve() {
       req.on('end', function () {
         req.query = Object.fromEntries(url.searchParams);
         req.body = Buffer.concat(chunks).toString('utf8');
-        fn(req, res);
+        run(fn, req, res);
       });
       return;
     }

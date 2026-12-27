@@ -184,3 +184,40 @@ test('homepage settings leave out what is hidden or private', async function () 
     ['#/collection/roselle', null]);
   assert.deepEqual(res.json.curated_edits.map(function (e) { return e.slug; }), ['eid']);
 });
+
+test('made-up addresses share one read of the shop', async function (t) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T04:59:58Z') });   /* two seconds to midnight */
+  var shop = fake.createShop();
+  var piece = shop.tables.products[0];
+  shop.tables.sales = [fake.sale({ ends_on: '2026-12-27' })];
+  var price = async function () {
+    return (await fake.callAgain(products)).json.products[0].pricing.isOnSale;
+  };
+  await fake.call(products);
+  await fake.call(settings);
+  var once = shop.requests.length;
+
+  var pages = await Promise.all(Array.from({ length: 40 }, function (_, i) {
+    return fake.callAgain(products, { query: { share: 'made-up-' + i } });
+  }));
+  assert.ok(pages.every(function (p) { return p.status === 404; }));
+  assert.equal((await fake.callAgain(products, { query: { share: piece.slug } })).status, 200);
+  assert.equal((await fake.callAgain(settings, { query: { x: '1' } })).status, 200);
+  assert.equal(shop.requests.length, once);
+  assert.equal(await price(), true);
+
+  /* A sale ends at midnight even so, and a change shows within seconds. */
+  t.mock.timers.tick(2000);
+  assert.equal(await price(), false);
+  piece.website_status = 'hidden';
+  t.mock.timers.tick(5000);
+  assert.equal((await fake.callAgain(products, { query: { share: piece.slug } })).status, 404);
+
+  /* A failure is not remembered. */
+  t.mock.timers.tick(5000);
+  t.mock.method(console, 'error', function () {});
+  global.fetch = function () { return Promise.reject(new Error('down')); };
+  assert.equal((await fake.callAgain(products)).status, 500);
+  global.fetch = shop.fetch;
+  assert.equal((await fake.callAgain(products)).status, 200);
+});
