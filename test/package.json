@@ -1,0 +1,8 @@
+{
+  "name": "meraki-website-checks",
+  "private": true,
+  "description": "Only for test/browser. The site itself has no dependencies.",
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
