@@ -3860,8 +3860,10 @@ function route(again) {
    position goes with them, or a keyboard is left on a link that no longer
    exists and a screen reader says nothing at all. */
 function focusView() {
-  var target = byId('view-' + state.view).querySelector('h1:not(.hidden)');
-  if (!target || !target.offsetParent) target = byId('main');
+  /* The first heading that can be seen: a view can hold one that cannot, inside
+     a part of it that is put away. */
+  var target = Array.prototype.filter.call(byId('view-' + state.view).querySelectorAll('h1'),
+    function (h) { return h.offsetParent; })[0] || byId('main');
   target.setAttribute('tabindex', '-1');
   target.focus({ preventScroll: true });
 }
@@ -3873,7 +3875,7 @@ function applyRoute() {
      starts a fresh inquiry rather than showing the old confirmation forever —
      unless it has not been seen yet, because the inquiry finished sending after
      they had moved on. */
-  if (hash === 'inquiry') state.sentUnseen = false;
+  if (hash === 'inquiry') { state.sentUnseen = false; sayUnsent(false); }
   else if (!state.sentUnseen) state.sent = false;
 
   if (hash.indexOf('product/') === 0) {
@@ -3963,13 +3965,14 @@ function copyLink(url) {
 
 /* The share sheet on a phone or tablet, where it is how people send things. A
    computer's own is slower than pasting, so there the link is simply copied.
-   Closing the sheet is an answer, not a failure. */
+   Closing the sheet is an answer, not a failure, and a second tap while it is
+   opening is refused because the first one worked. */
 function sharePiece(p) {
   var url = shareUrl(p);
   var touch = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
   if (!touch || !navigator.share) { copyLink(url); return; }
   navigator.share({ title: p.name, url: url }).catch(function (err) {
-    if (!err || err.name !== 'AbortError') copyLink(url);
+    if (!err || (err.name !== 'AbortError' && err.name !== 'InvalidStateError')) copyLink(url);
   });
 }
 
@@ -4147,6 +4150,13 @@ function reportLead(id) {
   trackMetaEvent('Lead');
 }
 
+/* The inquiry failed while its sender was reading something else, where the
+   form's own message cannot be seen. Everything they typed is still there. */
+function sayUnsent(on) {
+  byId('inq-unsent').innerHTML = on
+    ? 'Your inquiry wasn’t sent. <a href="#/inquiry">Go back and try again</a>' : '';
+}
+
 function unavailableMessage(id) {
   var p = blank(id) ? null : findProduct(id);
   return (p ? p.name + ' is' : 'One of these pieces is')
@@ -4243,8 +4253,12 @@ byId('inquiry-form').addEventListener('submit', function (e) {
         : (code === 'state_required' || code === 'invalid_state') ? 'Please choose your state.'
         : (code === 'preferred_size_required' || code === 'invalid_preferred_size') ? 'Please choose a preferred size.'
         : code === 'product_unavailable' ? unavailableMessage(r.data.product_id)
+        /* A saved entry too old to name its piece by anything the shop knows. */
+        : code === 'invalid_product_id' ? unavailableMessage(null)
+        : code === 'too_many_items' ? 'Please send up to 25 looks at a time.'
         : code === 'too_many_requests' ? 'That was a lot of tries at once. Please wait a moment and send again.'
         : 'We couldn\'t send your inquiry just now. Please try again in a moment.');
+      sayUnsent(state.view !== 'inquiry');
       if (code === 'invalid_phone') { setFieldError('phone', 'Enter a valid 10-digit U.S. phone number.'); focusField('phone'); }
       if (code === 'invalid_email') { setFieldError('email', 'This email address doesn\'t look right.'); focusField('email'); }
       if (code === 'state_required' || code === 'invalid_state') { setFieldError('state', 'Please choose your state.'); focusField('state'); }

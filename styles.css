@@ -181,6 +181,10 @@ header{position:sticky;top:0;z-index:60;background:rgba(251,248,244,.9);
   padding:11px 0 12px;margin:-11px 0 -12px}
 .mobnav-btn::after{content:'';position:absolute;left:-8px;right:-8px;top:50%;
   transform:translateY(-50%);height:46px}
+.unsent{margin:0;padding:12px var(--pad);text-align:center;background:var(--ground);
+  border-top:1px solid rgba(42,31,34,.06);font:300 13px/1.5 var(--sans);color:#9B3A2F}
+.unsent:empty{display:none}
+.unsent a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 
 /* At least a screen tall, so a page still waiting for its pieces does not show the
    footer and then push it away. */
