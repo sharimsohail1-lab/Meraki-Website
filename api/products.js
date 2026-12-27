@@ -331,17 +331,15 @@ function availableSizeLabels(sizeInventory) {
   });
 }
 
-/* The JSONB array plus the legacy single-name column, deduped. Mirrors
-   getProductCollections() in the admin app. No join: membership is stored on
-   the product row, so there is no second query and no N+1. */
+/* The names stored on the product row, for a piece with no membership rows. The
+   JSONB array when there is one, and the older single-name column only when there
+   is not: the app long left that column behind when a piece came out of its last
+   collection, so beside an empty array it names a collection the piece has left.
+   getProductCollections() in the admin app applies the same rule. */
 function collectionNames(row) {
-  var names = [];
   var parsed = parseJson(row.collection_names);
-  if (Array.isArray(parsed)) names = parsed.filter(Boolean);
-  if (row.collection_name && names.indexOf(row.collection_name) === -1) {
-    names = [row.collection_name].concat(names);
-  }
-  return names;
+  if (Array.isArray(parsed)) return parsed.filter(Boolean);
+  return row.collection_name ? [row.collection_name] : [];
 }
 
 /* The collections this product may be shown in publicly — the only collection
@@ -527,10 +525,20 @@ function publicGarmentSpecs(row) {
   }).filter(Boolean);
 }
 
+/* What the app published, except that "ready now and made to order" needs a size
+   to be ready in. With none in stock it is made to order, which is what the app
+   tells Saima the site will say. */
+function publicAvailability(row, sizes) {
+  if (AVAILABILITY_VALUES.indexOf(row.website_availability) === -1) return null;
+  if (row.website_availability === 'both' && !sizes.length) return 'made_to_order';
+  return row.website_availability;
+}
+
 function publicProduct(row) {
   if (!row || !row.id) return null;
 
   var name = row.name || '';
+  var sizes = availableSizeLabels(row.size_inventory);
 
   return {
     id: row.id,
@@ -562,9 +570,8 @@ function publicProduct(row) {
     pricing: row.pricing || sales.notOnSale(typeof row.price === 'number' ? row.price : null),
     collection_names: publicCollectionNames(row),
 
-    availability: AVAILABILITY_VALUES.indexOf(row.website_availability) === -1
-      ? null : row.website_availability,
-    sizes: availableSizeLabels(row.size_inventory),
+    availability: publicAvailability(row, sizes),
+    sizes: sizes,
 
     /* Whatever the app published about this piece's timing, and nothing else.
        Absent means the storefront hides its delivery line — never a fabricated

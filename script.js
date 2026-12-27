@@ -1541,24 +1541,22 @@ function renderHomeSections() {
    * published piece simply is not found, so the rail shortens rather than
    * showing a gap, and no count caps it. The seeding, the auto-adding and the
    * sticky removals all stayed in the app, where there is one implementation
-   * of them.
+   * of them. The ids say which pieces, not in what order: the app adds each new
+   * piece at the end and lists them newest first, and so does this.
    *
-   * With no selection, the behaviour from before the app knew about this is
-   * kept exactly: the newest pieces, minus whatever the edit above already
-   * shows, capped by the configured count. */
+   * With no selection it is the newest pieces, capped by the configured count.
+   * Either way, minus whatever the edit above already shows when the app asks
+   * for that. */
   var arrivals = [];
   if (arrivalsCfg && arrivalsCfg.show !== false) {
-    if (arrivalsCfg.product_ids) {
-      arrivals = arrivalsCfg.product_ids.map(findProduct).filter(Boolean);
-    } else {
-      var shown = {};
-      if (arrivalsCfg.exclude_featured !== false) {
-        featured.forEach(function (p) { shown[p.id] = true; });
-      }
-      arrivals = newestFirst(PRODUCTS)
-        .filter(function (p) { return !shown[p.id]; })
-        .slice(0, arrivalsCfg.count > 0 ? arrivalsCfg.count : 0);
+    var chosen = arrivalsCfg.product_ids;
+    var shown = {};
+    if (arrivalsCfg.exclude_featured !== false) {
+      featured.forEach(function (p) { shown[p.id] = true; });
     }
+    arrivals = newestFirst(chosen ? chosen.map(findProduct).filter(Boolean) : PRODUCTS)
+      .filter(function (p) { return !shown[p.id]; });
+    if (!chosen) arrivals = arrivals.slice(0, arrivalsCfg.count > 0 ? arrivalsCfg.count : 0);
   }
   byId('new-arrivals').classList.toggle('hidden', arrivals.length === 0);
   byId('arrivals-track').innerHTML = arrivals.map(railCardHTML).join('');
