@@ -525,13 +525,24 @@ function publicGarmentSpecs(row) {
   }).filter(Boolean);
 }
 
-/* What the app published, except that "ready now and made to order" needs a size
-   to be ready in. With none in stock it is made to order, which is what the app
-   tells Saima the site will say. */
+/* Whether every size this piece was ever recorded in has gone. No sizes recorded,
+   or a count that cannot be read, is not knowing — and not knowing is not "sold". */
+function isSoldOut(sizeInventory) {
+  var inv = parseJson(sizeInventory);
+  if (!inv || typeof inv !== 'object' || Array.isArray(inv)) return false;
+  var labels = Object.keys(inv);
+  return labels.length > 0 && labels.every(function (s) { return parseInt(inv[s], 10) <= 0; });
+}
+
+/* What the app published, corrected by what is left. "Ready now" with every size
+   gone is sold out. "Ready now and made to order" can still be made, so with none
+   in stock it is made to order. The app tells Saima the same. */
 function publicAvailability(row, sizes) {
-  if (AVAILABILITY_VALUES.indexOf(row.website_availability) === -1) return null;
-  if (row.website_availability === 'both' && !sizes.length) return 'made_to_order';
-  return row.website_availability;
+  var chosen = row.website_availability;
+  if (AVAILABILITY_VALUES.indexOf(chosen) === -1) return null;
+  if (chosen === 'both' && !sizes.length) return 'made_to_order';
+  if (chosen === 'ready_now' && isSoldOut(row.size_inventory)) return 'sold_out';
+  return chosen;
 }
 
 function publicProduct(row) {

@@ -34,7 +34,9 @@ var IMG_SRCSET = {
 var AVAILABILITY = {
   ready_now:     { label: 'Ready now',                      dot: '#7A8B5A' },
   made_to_order: { label: 'Made to order',                  dot: '#A6802E' },
-  both:          { label: 'Ready now · also made to order', dot: '#7A8B5A' }
+  both:          { label: 'Ready now · also made to order', dot: '#7A8B5A' },
+  /* Worked out by the server from the sizes left, never chosen in the app. */
+  sold_out:      { label: 'Sold out',                       dot: '#8F8480' }
 };
 
 var GARMENT_ROWS = [
@@ -404,6 +406,8 @@ function mapProducts(list) {
  *                  that already exists is not being made. It must not apply.
  *   made_to_order  note → the note;  blank → the global lead time
  *   both           note → the note;  blank → the global lead time
+ *   sold_out       nothing: any timing would be a promise about a piece that
+ *                  has gone.
  *
  * Blank on both sides means no line at all, never an empty one.
  *
@@ -413,7 +417,7 @@ function mapProducts(list) {
  * stale. It is deliberately not part of the API contract.
  */
 function getEffectiveFulfillment(product, settings) {
-  if (!product) return '';
+  if (!product || product.availability === 'sold_out') return '';
   if (!blank(product.fulfillmentNote)) return String(product.fulfillmentNote).trim();
   /* Only ready_now is excluded, so an unrecognised availability falls back the
      same way mapProduct's label does — made to order. */
@@ -2684,7 +2688,8 @@ function renderProduct() {
   var inBag = state.bag.some(function (b) { return b.id === p.id; });
   var add = byId('pdp-add');
   add.dataset.state = inBag ? 'added' : (ready ? 'ready' : 'idle');
-  add.textContent = inBag ? 'In your inquiry ✓' : (ready ? 'Add to inquiry' : 'Select a size');
+  add.textContent = inBag ? 'In your inquiry ✓' : (!ready ? 'Select a size'
+    : p.availability === 'sold_out' ? 'Ask about this piece' : 'Add to inquiry');
   add.disabled = inBag;
   byId('pdp-go').classList.toggle('hidden', !inBag);
   renderBuyBar();

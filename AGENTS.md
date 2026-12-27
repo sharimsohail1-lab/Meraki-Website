@@ -33,8 +33,9 @@ the same document under two names: edit both.
   and the consent choice. No cookies are set before consent. (`history.state` additionally holds
   a listing's filter and scroll position; it is not storage and never leaves the tab.)
 - **Invent nothing.** No testimonials, customer names, prices, pixel/account IDs or
-  credentials. Never regenerate or approximate `img/meraki-feather.webp`; it is supplied
-  artwork.
+  credentials. Never redraw, regenerate or approximate the feather; it is supplied artwork.
+  `img/meraki-feather.webp` is the original and stays as it is. `img/meraki-feather-600.webp` is that
+  file resized to 600 px and nothing else, and is the one the site loads.
 - **Tests never send real events.** Stub `fbq` and `bzrcdn.openai.com` and use stub pixel
   IDs. Only the deployed site uses the real IDs.
 - **No Conversions API, enhanced matching, hashed PII or product feeds** unless the owner
@@ -100,7 +101,7 @@ the same document under two names: edit both.
     renditions, then to the master.
 - **The first photograph goes first.** On a cold homepage `putFirstPhotographFirst()` holds back every
   other photograph until the first campaign's has loaded, someone scrolls, or 8 seconds pass. The
-  feather (414 KB) is fetched only for the homepage: opened at any other address, `#view-home` starts
+  feather (about 48 KB) is fetched only for the homepage: opened at any other address, `#view-home` starts
   with the class `passing`, which drops it from the waiting hero.
 - **Routes:** `#/product/<slug>`, `#/collection`, `#/collection/<slug>`, `#/edit/<slug>`,
   `#/sale`, `#/ready`, `#/made-to-order`, `#/inquiry`, `#/privacy`, `#/story`.
@@ -149,7 +150,9 @@ the same document under two names: edit both.
 - **Collections** come from `product_collections`. The names on the product row are used only for
   a piece with no rows there, and `collection_name` only when no `collection_names` array is stored.
 - **New Arrivals:** `new_arrivals_selection` says which pieces, never the order. Show newest first.
-- **Availability:** `both` with no size in stock is published as `made_to_order`.
+- **Availability** follows the sizes left: `both` with none in stock is published as `made_to_order`,
+  and `ready_now` with every recorded size at 0 as `sold_out`. No sizes recorded means not known, so
+  it is never called sold out. A sold-out piece can still be asked about.
 - **Slugs:** `collectionSlug()` exists in both `api/products.js` and `script.js` and the two
   must stay identical. Product URLs also resolve `slug_aliases`, so old links keep working.
 - **Images:** App `variants` are keyed by the **longest side**, not the width. A `srcset`

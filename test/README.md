@@ -13,6 +13,7 @@ real database: they run the real code against an invented shop held in memory.
 | `browser/journey.test.js` | One customer on a phone, from the homepage to a sent inquiry whose first reply is lost. |
 | `browser/trouble.test.js` | What a customer is told when an inquiry fails, including after they have left the form. |
 | `browser/first-view.test.js` | The first photograph is not made to wait for the others, and the feather loads only for the homepage. |
+| `browser/sold-out.test.js` | A sold-out piece says so everywhere, is not offered as ready, and can still be asked about. |
 | `sql/inquiries.sql` | The files in `sql/`, on a real but empty Postgres: one submission saves one inquiry. |
 
 ## Running them
