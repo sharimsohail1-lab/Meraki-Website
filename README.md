@@ -27,6 +27,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | `img/` | The logo, icons and editorial photographs that belong to the site itself. |
 | `img/source/` | Originals of those photographs. Not published. |
 | `tools/optimize-images.py` | Rebuilds `img/` from `img/source/`. Not used for product photographs. |
+| `test/` | The checks run on every pull request. See [test/README.md](test/README.md). |
 | `vercel.json` | Image resizing, the `/product/<slug>` address, cache and security headers. |
 | `.vercelignore` | What is kept out of the published site: documents, SQL, tests, tools and originals. |
 
@@ -77,7 +78,7 @@ Vercel makes for each pull request.
 ## Deploying
 
 Vercel deploys `main` to production and gives every other branch a preview address. Work happens on
-a branch, through a pull request.
+a branch, through a pull request, where the checks in [test/](test/README.md) run by themselves.
 
 Two environment variables are set in the Vercel project, and neither may ever appear in this
 repository or in browser code:

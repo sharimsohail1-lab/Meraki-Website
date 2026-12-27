@@ -1,0 +1,45 @@
+# Runs the checks in test/ on every pull request and on main. It holds no
+# secrets, can only read this repository, and never calls the live site, a
+# preview or the shop's database. See test/README.md.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Actions are pinned to a commit; the comment is the version it was.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24 # what Vercel runs the functions on
+
+      - name: Prices, dates, what is public, inquiries, and rules that must match
+        run: node --test test/*.test.js
+
+      # Postgres and Chrome are already on the machine.
+      - name: The database saves an inquiry once
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser --superuser "$USER"
+          createdb checks
+          psql -q -d checks -f test/sql/inquiries.sql
+
+      - name: A customer, from the homepage to a sent inquiry
+        run: |
+          npm ci --prefix test --ignore-scripts --no-audit --no-fund
+          node --test test/browser/*.test.js
