@@ -75,6 +75,29 @@ test('hidden photographs and hidden collections stay hidden', async function () 
   assert.equal(piece.images.length, 1, 'a customer\'s photograph is not in the gallery');
 });
 
+test('a piece is sold out only when its sizes are known and all gone', async function () {
+  var shop = fake.createShop();
+  var piece = shop.tables.products[0];
+  var seen = async function (availability, sizes) {
+    piece.website_availability = availability;
+    piece.size_inventory = sizes;
+    return (await fake.call(products)).json.products[0].availability;
+  };
+  var gone = { 38: 0, 40: 0 }, left = { 38: 0, 40: 2 };
+  assert.equal(await seen('ready_now', gone), 'sold_out');
+  assert.equal(await seen('ready_now', JSON.stringify(gone)), 'sold_out', 'the App may store it as text');
+  assert.equal(await seen('ready_now', left), 'ready_now');
+  for (var unknown of [null, {}, '', 'not json', [], { 38: null }, { 38: 'a few' }]) {
+    assert.equal(await seen('ready_now', unknown), 'ready_now', 'not known: ' + JSON.stringify(unknown));
+  }
+  assert.equal(await seen('both', gone), 'made_to_order');
+  assert.equal(await seen('both', left), 'both');
+  assert.equal(await seen('made_to_order', gone), 'made_to_order');
+
+  await seen('ready_now', gone);
+  assert.match((await fake.call(products, { query: { share: 'noor' } })).text, /description" content="Sold out\. Meraki/);
+});
+
 test('a column the App has not added yet costs that column only', async function () {
   var shop = fake.createShop();
   shop.tables.products[0].slug_aliases = ['old-name'];

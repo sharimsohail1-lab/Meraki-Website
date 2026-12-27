@@ -735,7 +735,7 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
    floor rather than a broken one. */
 .view:not(.passing) > .hero[data-hero-state="loading"] .hero-shell::before{
   content:'';position:absolute;inset:0;
-  background-image:url('img/meraki-feather.webp');
+  background-image:url('img/meraki-feather-600.webp');
   background-repeat:no-repeat;background-position:50% 50%;
   background-size:min(300px,26%) auto;opacity:.42;
   animation:featherBreathe 2.6s ease-in-out infinite}
@@ -984,7 +984,7 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
 .rail-card .shot,.look .shot{background-color:var(--sand)}
 .rail-card .shot::before,.look .shot::before{
   content:'';position:absolute;inset:0;z-index:0;
-  background-image:url('img/meraki-feather.webp');
+  background-image:url('img/meraki-feather-600.webp');
   background-repeat:no-repeat;
   background-position:50% 50%;
   /* Sized to the frame's width, and small enough to read as a mark rather than
