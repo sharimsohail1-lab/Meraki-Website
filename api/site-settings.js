@@ -10,6 +10,8 @@
  * added to website_settings later cannot reach the storefront by accident.
  */
 
+var reuse = require('../lib/reuse.js').reuse;
+
 var SUPABASE_URL = process.env.SUPABASE_URL;
 var SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -538,6 +540,10 @@ function publicSettings(row) {
   };
 }
 
+var stored = reuse(function () {
+  return Promise.all([readSettingsRow(), readCollectionsById(), readCuratedEdits()]);
+});
+
 module.exports = function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD');
@@ -545,7 +551,7 @@ module.exports = function handler(req, res) {
     return;
   }
 
-  return Promise.all([readSettingsRow(), readCollectionsById(), readCuratedEdits()])
+  return stored()
     .then(function (results) {
       var row = results[0];
       var edits = results[2] || [];
@@ -579,6 +585,7 @@ module.exports = function handler(req, res) {
     });
 };
 
+module.exports.forget = stored.forget;
 module.exports.publicSettings = publicSettings;
 module.exports.publicHomepage = publicHomepage;
 module.exports.resolveCta = resolveCta;
