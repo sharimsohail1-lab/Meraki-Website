@@ -33,18 +33,31 @@ var LIMITS = {
 
 /* Best-effort, per-instance. Serverless gives every cold start its own memory,
    so this is a speed bump against a single client hammering one warm instance —
-   not a real rate limiter. Documented as such rather than dressed up. */
+   not a real rate limiter. Documented as such rather than dressed up. The hour's
+   allowance leaves room for a family or a shop sharing one connection. */
 var RATE_WINDOW_MS = 60 * 1000;
 var RATE_MAX = 8;
+var RATE_HOUR_MS = 60 * RATE_WINDOW_MS;
+var RATE_HOUR_MAX = 40;
 var hits = new Map();
 
 function rateLimited(key) {
   var now = Date.now();
-  var seen = (hits.get(key) || []).filter(function (t) { return now - t < RATE_WINDOW_MS; });
+  var seen = (hits.get(key) || []).filter(function (t) { return now - t < RATE_HOUR_MS; });
   seen.push(now);
+  seen = seen.slice(-RATE_HOUR_MAX - 1);
   hits.set(key, seen);
   if (hits.size > 5000) hits.clear();   /* bounded: never a memory leak */
-  return seen.length > RATE_MAX;
+  return seen.length > RATE_HOUR_MAX
+    || seen.filter(function (t) { return now - t < RATE_WINDOW_MS; }).length > RATE_MAX;
+}
+
+/* Who is asking. A home or a phone is given a whole IPv6 /64 and can use any
+   address in it, so the first four groups are what identifies one. */
+function connection(req) {
+  var ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || 'unknown').split(',')[0].trim();
+  if (ip.indexOf(':') === -1) return ip;
+  return ip.split('::')[0].split(':').concat('0', '0', '0', '0').slice(0, 4).join(':');
 }
 
 function blank(v) { return v === null || v === undefined || String(v).trim() === ''; }
@@ -137,7 +150,12 @@ function parseSubmission(body) {
 
   if (!isUuid(body.client_submission_id)) return { error: 'invalid_submission_id' };
 
-  var c = (body.customer && typeof body.customer === 'object') ? body.customer : {};
+  /* Every answer on the form is text. Anything else counts as left empty. */
+  var given = (body.customer && typeof body.customer === 'object') ? body.customer : {};
+  var c = {};
+  ['name', 'phone', 'email', 'state', 'preferred_size', 'note'].forEach(function (k) {
+    if (typeof given[k] === 'string') c[k] = given[k];
+  });
 
   var name = text(c.name, LIMITS.name);
   if (!name) return { error: 'name_required' };
@@ -366,12 +384,18 @@ module.exports = function handler(req, res) {
     return fail(res, 405, 'method_not_allowed');
   }
 
-  var ip = (req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip'])) || 'unknown';
-  if (rateLimited(String(ip).split(',')[0].trim())) return fail(res, 429, 'too_many_requests');
+  if (rateLimited(connection(req))) return fail(res, 429, 'too_many_requests');
+
+  /* A page on another site can post plain text here from its visitors' browsers
+     without asking. For JSON the browser asks first, and is not given leave. */
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+    return fail(res, 415, 'invalid_payload');
+  }
 
   /* Vercel parses JSON bodies; the string branch covers a raw body and any
      local harness. Either way the size ceiling is checked before parsing. */
-  var body = req.body;
+  var body;
+  try { body = req.body; } catch (e) { return fail(res, 400, 'invalid_payload'); }   /* Vercel parses on reading */
   if (typeof body === 'string') {
     if (Buffer.byteLength(body, 'utf8') > LIMITS.body) return fail(res, 413, 'payload_too_large');
     try { body = JSON.parse(body); } catch (e) { return fail(res, 400, 'invalid_payload'); }

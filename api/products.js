@@ -24,6 +24,7 @@
 var sales = require('../lib/sales.js');
 var batch = require('../lib/batch.js');
 var share = require('../lib/share-page.js');
+var reuse = require('../lib/reuse.js').reuse;
 
 var SUPABASE_URL = process.env.SUPABASE_URL;
 var SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -632,6 +633,13 @@ function publicProduct(row) {
   };
 }
 
+/* The finished catalogue, for both answers below. */
+var catalogue = reuse(function () {
+  return readPublishedProducts().then(function (rows) {
+    return (rows || []).map(publicProduct).filter(Boolean);
+  });
+});
+
 /* ---------------------------------------------------------------------------
  * /product/<slug>, the address a piece is shared by. vercel.json sends it here
  * as ?share=<slug>. It is answered from the same list as the catalogue, so a
@@ -645,9 +653,9 @@ function sendSharePage(res, status, cacheControl, product, slug) {
 }
 
 function handleShare(res, slug) {
-  return readPublishedProducts()
-    .then(function (rows) {
-      var product = share.findBySlug((rows || []).map(publicProduct).filter(Boolean), slug);
+  return catalogue()
+    .then(function (products) {
+      var product = share.findBySlug(products, slug);
       sendSharePage(res, product ? 200 : 404, sales.pricedCacheControl(), product, slug);
     })
     .catch(function (err) {
@@ -672,10 +680,8 @@ module.exports = function handler(req, res) {
   var shared = [].concat((req.query && req.query.share) || []).pop();
   if (shared) return handleShare(res, String(shared));
 
-  return readPublishedProducts()
-    .then(function (rows) {
-      var products = (rows || []).map(publicProduct).filter(Boolean);
-
+  return catalogue()
+    .then(function (products) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
       /* max-age=0     the browser revalidates every time, so a customer never
@@ -704,6 +710,7 @@ module.exports = function handler(req, res) {
 };
 
 /* Exported for tests; the handler above is the entry point Vercel calls. */
+module.exports.forget = catalogue.forget;
 module.exports.publicProduct = publicProduct;
 module.exports.publicSlugAliases = publicSlugAliases;
 module.exports.isStorefrontVisible = isStorefrontVisible;

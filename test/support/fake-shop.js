@@ -155,8 +155,14 @@ function createShop() {
   return shop;
 }
 
-/* Runs one of the functions in api/ the way Vercel does. */
+/* Runs one of the functions in api/ the way Vercel does, as if it had just
+   started: the shop may have changed since the last call. */
 function call(handler, request) {
+  if (handler.forget) handler.forget();
+  return callAgain(handler, request);
+}
+
+function callAgain(handler, request) {
   return new Promise(function (resolve, reject) {
     var res = { statusCode: 200, headers: {}, headersSent: false,
       setHeader: function (k, v) { res.headers[k.toLowerCase()] = v; },
@@ -174,4 +180,4 @@ function call(handler, request) {
   });
 }
 
-module.exports = { createShop: createShop, call: call, uuid: uuid, product: product, image: image, sale: sale };
+module.exports = { createShop: createShop, call: call, callAgain: callAgain, uuid: uuid, product: product, image: image, sale: sale };

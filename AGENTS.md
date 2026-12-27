@@ -57,6 +57,9 @@ the same document under two names: edit both.
 - **`lib/batch.js`** splits `in.(…)` reads into groups of 80 ids. Any new read keyed by product
   id goes through it; one long URL or PostgREST's 1,000-row cap would otherwise break a larger
   catalogue.
+- **`lib/reuse.js`** lets requests within 5 seconds share one read of the shop, so made-up
+  addresses the CDN has never seen cost one read, not one each. It never keeps a failure or an
+  answer from before midnight in New York.
 - **`api/products.js`** returns published (`website_status='published'`), non-archived
   products in visible collections.
   - `images` is split from `customer_photos` (`image_role='customer_photo'`).
@@ -67,7 +70,8 @@ the same document under two names: edit both.
   trusted.
   - `price_snapshot` is the effective (sale) price.
   - Sale snapshot columns record the regular price, the discount and the sale id/name.
-  - It is rate-limited per instance only.
+  - It is rate-limited per connection (an IPv6 /64 counts as one), and per instance only. It
+    takes `application/json` only, so another site's page cannot post to it.
   - A 409 `product_unavailable` names the `product_id`, so the form can say which piece to remove.
 - **`script.js`** holds everything client-side: the hash router, rendering, the bag, consent
   and both pixels.
