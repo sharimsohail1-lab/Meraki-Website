@@ -98,6 +98,10 @@ the same document under two names: edit both.
     grid and they change too.
   - If the optimizer refuses (its monthly allowance answers 402), the page switches to the App's
     renditions, then to the master.
+- **The first photograph goes first.** On a cold homepage `putFirstPhotographFirst()` holds back every
+  other photograph until the first campaign's has loaded, someone scrolls, or 8 seconds pass. The
+  feather (414 KB) is fetched only for the homepage: opened at any other address, `#view-home` starts
+  with the class `passing`, which drops it from the waiting hero.
 - **Routes:** `#/product/<slug>`, `#/collection`, `#/collection/<slug>`, `#/edit/<slug>`,
   `#/sale`, `#/ready`, `#/made-to-order`, `#/inquiry`, `#/privacy`, `#/story`.
 - **`/product/<slug>` is the address a piece is shared by.** A rewrite in `vercel.json` sends it to
@@ -134,7 +138,7 @@ the same document under two names: edit both.
   - Campaign CTAs are resolved server-side.
   - A campaign picture's `media_width`, `media_height` and `media_variants` (keyed `560`, `960`,
     `1400` by longest side, WebP or JPEG) are optional. They are used only when the optimizer
-    refuses. The Sale Edit's are not read: its picture is served as the master.
+    refuses. The same goes for the Sale Edit's picture.
   - `sale_campaign` has one fixed destination (`#/sale`). It renders only when
     `show === true` **and** at least one visible product is on sale.
 - **Transitional mirrors are still emitted:** the singular `campaign` beside `campaigns[]`,

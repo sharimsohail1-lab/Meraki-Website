@@ -792,6 +792,8 @@ function renderEditsNav() {
 
 var SALE_EDIT_HEADING = 'The Sale Edit';
 var SALE_EDIT_CTA = 'Shop Sale';
+/* The width of .sale-edit-media: the whole column, then about half of it. */
+var SALE_EDIT_SIZES = '(max-width:899px) 90vw, 50vw';
 
 /* The line above the heading, built from what is actually reduced.
  *
@@ -973,9 +975,10 @@ function renderSaleEdit() {
   if (media.dataset.key === key) return;
   media.dataset.key = key;
   media.setAttribute('style', cropVars(cfg));
-  var src = cfg.media_type === 'video' ? cfg.media_poster_url : cfg.media_url;
-  media.innerHTML = blank(src) ? ''
-    : '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async">';
+  var film = cfg.media_type === 'video';
+  var src = film ? cfg.media_poster_url : cfg.media_url;
+  media.innerHTML = imgHTML({ src: src, alt: '', srcset: film ? '' : campaignSrcset(cfg),
+    optimized: optimizedSrcset(src) }, SALE_EDIT_SIZES, 'loading="lazy" decoding="async"');
 }
 
 /* Sale is in the navigation only while something is actually reduced.
@@ -1356,10 +1359,7 @@ var RAIL_SIZES = '(max-width:640px) calc(45vw - 5px), '
 var RAIL_MAX_VISIBLE = 4;
 
 function railCardHTML(p, i) {
-  var eager = i < RAIL_MAX_VISIBLE;
-  var attrs = eager
-    ? 'loading="eager" fetchpriority="high" decoding="async"'
-    : 'loading="lazy" decoding="async"';
+  var attrs = (i < RAIL_MAX_VISIBLE && !firstPhoto.waiting ? 'loading="eager"' : 'loading="lazy"') + ' decoding="async"';
   return '<a class="rail-card" href="' + productPath(p) + '">'
     + '<div class="shot is-waiting">' + imgHTML(p.images[0], RAIL_SIZES, attrs) + '</div>'
     + '<div class="meta"><p class="name">' + esc(p.name) + '</p>'
@@ -1485,7 +1485,7 @@ function renderCustomerLooks() {
   if (!looks.length) { track.innerHTML = ''; railStop(SEEN_RAIL); return; }
 
   track.innerHTML = looks.map(function (l, i) {
-    var eager = i < RAIL_MAX_VISIBLE;
+    var eager = i < RAIL_MAX_VISIBLE && !firstPhoto.waiting;
     return '<a class="look" href="' + productPath(l.product) + '"'
       + ' aria-label="' + esc(l.product.name) + ' — seen on a customer">'
       + '<span class="shot is-waiting">'
@@ -1669,6 +1669,8 @@ function heroStopTimer() {
 function heroStartTimer() {
   heroStopTimer();
   if (hero.slides.length < 2 || reducedMotion()) return;
+  /* Nor on to the second picture before the first has been seen. */
+  if (firstPhoto.waiting) return;
   /* Only while someone can see it. It used to go on changing the page's colours
      underneath whichever other view the visitor had moved to. */
   if (document.hidden || state.view !== 'home' || hero.held || hero.paused) return;
@@ -1879,8 +1881,44 @@ function syncSlideFocus() {
   });
 }
 
+/* The first photograph first.
+ *
+ * On a slow phone everything asked for together arrives together, so the
+ * picture at the top of the homepage used to wait for a dozen others that are
+ * below the screen. Until it is here they are held back, by a class the
+ * stylesheet uses to keep them from being fetched; each frame shows its feather
+ * meanwhile, as it always has. Once per visit. Moving down the page, or a
+ * picture that is taking too long, lets the rest go. */
+var firstPhoto = { waiting: false, done: false };
+
+function putFirstPhotographFirst() {
+  if (firstPhoto.done) return;
+  firstPhoto.done = true;
+  var slide = byId('campaign-media-track').children[hero.index];
+  var img = slide && slide.querySelector('img');
+  if (!img || img.complete) return;
+
+  firstPhoto.waiting = true;
+  byId('view-home').classList.add('first-photo');
+  var go = function () {
+    if (!firstPhoto.waiting) return;
+    firstPhoto.waiting = false;
+    window.removeEventListener('scroll', go);
+    byId('view-home').classList.remove('first-photo');
+    ['arrivals-track', 'seen-track'].forEach(function (id) {
+      preloadCards(Array.prototype.slice.call(byId(id).children, 0, RAIL_MAX_VISIBLE));
+    });
+    preloadNextCampaign();
+    heroStartTimer();
+  };
+  img.addEventListener('load', go);
+  window.addEventListener('scroll', go, { passive: true });
+  setTimeout(go, 8000);
+}
+
 /* One campaign ahead. A hero of six is not six downloads. */
 function preloadNextCampaign() {
+  if (firstPhoto.waiting) return;
   var track = byId('campaign-media-track');
   if (!track || hero.slides.length < 2) return;
   var next = track.children[(hero.index + 1) % hero.slides.length];
@@ -2099,6 +2137,7 @@ function renderCampaign() {
   slideTo(hero.index);
   syncSlideFocus();
   syncSlideVideo();
+  putFirstPhotographFirst();
   preloadNextCampaign();
 
   renderHeroDots();

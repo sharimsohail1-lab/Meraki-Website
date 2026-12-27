@@ -127,6 +127,18 @@ test('a shared link cannot carry code into the page', async function () {
   assert.doesNotMatch(page.text, /alert\(1\)\/\/"/);
 });
 
+test('the Sale Edit\'s picture comes with its smaller copies and no storage keys', async function () {
+  var shop = fake.createShop();
+  shop.tables.website_settings = [{ id: '00000000-0000-4000-8000-000000000001', homepage_config: { sale_campaign: {
+    show: true, media_type: 'image', media_url: 'sale.jpg', media_width: 2000, media_height: 1500,
+    media_variants: { 960: { public_url: 'sale-960.jpg', width: 960, height: 720, storage_key: 'PRIVATE-key' } } } } }];
+  var res = await fake.call(settings);
+  var sale = res.json.homepage.sale_campaign;
+  assert.deepEqual([sale.media_width, sale.media_height], [2000, 1500]);
+  assert.deepEqual(sale.media_variants, { 960: { public_url: 'sale-960.jpg', width: 960, height: 720 } });
+  assert.doesNotMatch(res.text, /PRIVATE/);
+});
+
 test('homepage settings leave out what is hidden or private', async function () {
   var shop = fake.createShop();
   shop.tables.collections = [{ id: 'shown', name: 'Roselle', show_on_website: true },
