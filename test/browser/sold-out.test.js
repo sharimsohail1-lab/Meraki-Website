@@ -38,10 +38,8 @@ test('a sold-out piece says so, and can still be asked about', { timeout: 60000 
   await page.locator('#pdp-add', { hasText: 'Ask about this piece' }).waitFor();
   assert.equal(await page.locator('#pdp-status').textContent(), 'Sold out');
   assert.equal(await page.locator('#pdp-delivery').isVisible(), false, 'no promise about when it ships');
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-page.png' });
   await page.evaluate(function () { window.scrollTo(0, document.body.scrollHeight); });
   await page.locator('#buybar-add:visible', { hasText: 'Ask about this piece' }).waitFor();
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-bar.png' });
   await page.locator('#buybar-add').tap();
 
   /* The inquiry goes through. */

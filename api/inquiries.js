@@ -506,13 +506,5 @@ module.exports = function handler(req, res) {
 
 /* Exported for tests. Not routes. */
 module.exports.normalizeUsPhone = normalizeUsPhone;
-module.exports.normalizeState = normalizeState;
-module.exports.normalizePreferredSize = normalizePreferredSize;
 module.exports.US_STATES = US_STATES;
 module.exports.PREFERRED_SIZES = PREFERRED_SIZES;
-module.exports.normalizeEmail = normalizeEmail;
-module.exports.parseSubmission = parseSubmission;
-module.exports.LIMITS = LIMITS;
-module.exports.effectivePrice = effectivePrice;
-module.exports.saleSnapshot = saleSnapshot;
-module.exports.sales = salesLib;

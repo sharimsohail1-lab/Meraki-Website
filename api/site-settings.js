@@ -522,10 +522,8 @@ function readCollectionsById() {
    distinguish "absent key" from "null value" is a storefront with two code
    paths for the same thing.
 
-   featured_product_id is passed through as stored. The storefront resolves it
-   against the published catalogue it already has, which is filtered to
-   published and unarchived — so an archived or unpublished featured piece
-   disappears without this endpoint needing a second query to notice. */
+   featured_product_id is passed through as stored. The storefront does not
+   show it. */
 function publicSettings(row) {
   var s = row || {};
   return {
@@ -586,13 +584,4 @@ module.exports = function handler(req, res) {
 };
 
 module.exports.forget = stored.forget;
-module.exports.publicSettings = publicSettings;
-module.exports.publicHomepage = publicHomepage;
-module.exports.resolveCta = resolveCta;
-module.exports.clampCount = clampCount;
 module.exports.publicSectionOrder = publicSectionOrder;
-module.exports.publicCampaign = publicCampaign;
-module.exports.publicCrop = publicCrop;
-module.exports.publicMediaVariants = publicMediaVariants;
-module.exports.publicSaleCampaign = publicSaleCampaign;
-module.exports.resolveCtaHref = resolveCtaHref;
