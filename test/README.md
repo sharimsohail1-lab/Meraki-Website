@@ -1,13 +1,42 @@
-# Test data
+# Checks
 
-`fixtures/products.json` is the Phase 3 fixture catalogue, kept for local
-frontend testing only.
+GitHub runs these on every pull request and on `main`
+([checks.yml](../.github/workflows/checks.yml)). None of them can reach the live site, a preview or the
+real database: they run the real code against an invented shop held in memory.
 
-**Nothing in the shipped site reads it.** `api/products.js` queries Supabase and
-has no fixture path: if the database is unreachable the endpoint returns a 500
-and the storefront shows its error state. That is deliberate — a silent fallback
-to this file would hide a broken API from us and show customers products and
-prices that no longer exist.
+| File | What it protects |
+|---|---|
+| `sales.test.js` | Sale prices: rounding, which sale wins, New York days, and that no price is kept past midnight there. |
+| `catalogue.test.js` | Only published, unarchived pieces and named fields ever leave the server. Shared links and homepage settings too. |
+| `inquiries.test.js` | The price saved is the shop's and not the browser's, a repeat is saved once, and unavailable pieces are refused. |
+| `contracts.test.js` | Rules written in two places: image sizes, addresses, form choices, three functions, `AGENTS.md` = `CLAUDE.md`, and nothing extra published. |
+| `browser/journey.test.js` | One customer on a phone, from the homepage to a sent inquiry whose first reply is lost. |
+| `sql/inquiries.sql` | The files in `sql/`, on a real but empty Postgres: one submission saves one inquiry. |
 
-To run the storefront locally against these fixtures, serve them at
-`/api/products` from your own test server. Do not import this file from `api/`.
+## Running them
+
+```
+node --test test/*.test.js
+```
+
+That needs only Node 22 or newer. The browser one also needs Chrome, and Playwright's driver, which is installed
+here and is never part of the site:
+
+```
+npm ci --prefix test --ignore-scripts
+node --test test/browser/*.test.js
+```
+
+Set `CHROME_PATH` if Chrome is somewhere unusual, for example `CHROME_PATH=/usr/bin/chromium`. The database one
+is for GitHub; to run it by hand, use a throwaway Postgres and never Supabase.
+
+## Adding one
+
+- `support/fake-shop.js` stands in for the App's database. Anything the public must never see starts with
+  `PRIVATE` there, so a test only has to look for that word.
+- `support/storefront.js` takes a function out of `script.js` so it can be compared with the server's copy.
+- A new `test/*.test.js` is picked up by itself.
+
+`fixtures/products.json` is invented, and **nothing in the shipped site reads it**. If the database is
+unreachable the site shows its error state; it never falls back to this file, which would hide a broken
+API and show customers products and prices that do not exist.

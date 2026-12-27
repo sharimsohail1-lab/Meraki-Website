@@ -112,8 +112,11 @@ the same document under two names: edit both.
     width and quality must be in `vercel.json`'s `images`.
   - The Share button gives out this address, always on the canonical host. Links inside the site stay
     `#` links.
-- **`.vercelignore`** keeps documents, SQL, tests, tools and `img/source` off the public site.
-  Never add `lib/`: the functions need it.
+- **`.vercelignore`** keeps documents, SQL, tests, tools, `.github` and `img/source` off the public
+  site. Never add `lib/`: the functions need it.
+- **`test/`** holds the checks GitHub runs on every pull request; [test/README.md](test/README.md) says
+  what each protects. Run `node --test test/*.test.js` before pushing. They use no credentials and must
+  never call the live site, a preview or Supabase. `test/package.json` is the only one; the site has none.
 - **The canonical host is `www.merakibysaima.com`**; the bare domain redirects to it.
 - **`sql/`** holds the inquiry tables and the RPC only; the App owns all other migrations.
   Files are run by hand, in order, in the Supabase SQL editor.
@@ -204,8 +207,6 @@ the same document under two names: edit both.
   `create_website_inquiry(uuid,text,text,text,text,jsonb)`.
 - **Older campaigns frame at `50% 50%`:** campaigns saved before the App cropper existed fall
   back to it.
-- **No test harness is committed.** Browser checks use Playwright against a local fixture
-  server.
 
 ## Accounts
 Read `ACCOUNTS.md` before any GitHub, Vercel or other service command. It records which account this project uses.
