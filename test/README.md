@@ -11,6 +11,8 @@ real database: they run the real code against an invented shop held in memory.
 | `inquiries.test.js` | The price saved is the shop's and not the browser's, a repeat is saved once, and unavailable pieces are refused. |
 | `contracts.test.js` | Rules written in two places: image sizes, addresses, form choices, three functions, `AGENTS.md` = `CLAUDE.md`, and nothing extra published. |
 | `browser/journey.test.js` | One customer on a phone, from the homepage to a sent inquiry whose first reply is lost. |
+| `browser/trouble.test.js` | What a customer is told when an inquiry fails, including after they have left the form. |
+| `browser/first-view.test.js` | The first photograph is not made to wait for the others, and the feather loads only for the homepage. |
 | `sql/inquiries.sql` | The files in `sql/`, on a real but empty Postgres: one submission saves one inquiry. |
 
 ## Running them
@@ -19,7 +21,7 @@ real database: they run the real code against an invented shop held in memory.
 node --test test/*.test.js
 ```
 
-That needs only Node 22 or newer. The browser one also needs Chrome, and Playwright's driver, which is installed
+That needs only Node 22 or newer. The browser ones also need Chrome, and Playwright's driver, which is installed
 here and is never part of the site:
 
 ```
