@@ -102,6 +102,9 @@
   <!-- Outside the scrolling strip on purpose: .mobnav scrolls horizontally, and
        a panel inside it would be clipped by that overflow. -->
   <div class="mobcollections hidden" id="mob-collections-list"></div>
+  <!-- Filled only when an inquiry fails after its sender has left the form. In
+       the header because that is always on screen. -->
+  <p class="unsent" id="inq-unsent" role="alert"></p>
 </header>
 
 <main id="main" tabindex="-1">
@@ -111,6 +114,10 @@
      the ones above them are known, so nothing is drawn and then pushed down.
      renderHomeSections() removes it. -->
 <div class="view" id="view-home" data-home="loading">
+  <!-- Opened at a piece or a collection, this waiting hero is only holding the
+       space for a moment, so it goes without its feather: the largest file on
+       those pages, for a picture nobody would see. -->
+  <script>if (/^#\/?[^\/?]/.test(location.hash)) document.getElementById('view-home').className += ' passing';</script>
   <!-- data-hero-state starts at "loading" in the markup, not in script, because
        the answer to "which hero" lives behind /api/site-settings and the page
        paints long before that lands. Anything decided in JS is decided after

@@ -181,6 +181,10 @@ header{position:sticky;top:0;z-index:60;background:rgba(251,248,244,.9);
   padding:11px 0 12px;margin:-11px 0 -12px}
 .mobnav-btn::after{content:'';position:absolute;left:-8px;right:-8px;top:50%;
   transform:translateY(-50%);height:46px}
+.unsent{margin:0;padding:12px var(--pad);text-align:center;background:var(--ground);
+  border-top:1px solid rgba(42,31,34,.06);font:300 13px/1.5 var(--sans);color:#9B3A2F}
+.unsent:empty{display:none}
+.unsent a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 
 /* At least a screen tall, so a page still waiting for its pieces does not show the
    footer and then push it away. */
@@ -721,17 +725,22 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
 .hero[data-hero-state="loading"] .hero-shell{
   display:block;flex:1 0 100%;position:relative;background:var(--sand);
   min-height:calc(clamp(420px,70vh,780px) + var(--hero-shell-cream) + var(--hero-dots-h))}
+/* Held until the first photograph has arrived; see putFirstPhotographFirst. A
+   lazy picture that takes up no space is not fetched. */
+.first-photo .shot img,.first-photo .sale-edit-media img,
+.first-photo .hero-mslide[aria-hidden="true"] img{display:none}
+
 /* The same feather the loading cards use, at the same weight. If the asset is
    missing the layer does not paint and a quiet sand panel is left — a graceful
    floor rather than a broken one. */
-.hero[data-hero-state="loading"] .hero-shell::before{
+.view:not(.passing) > .hero[data-hero-state="loading"] .hero-shell::before{
   content:'';position:absolute;inset:0;
   background-image:url('img/meraki-feather.webp');
   background-repeat:no-repeat;background-position:50% 50%;
   background-size:min(300px,26%) auto;opacity:.42;
   animation:featherBreathe 2.6s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){
-  .hero[data-hero-state="loading"] .hero-shell::before{animation:none}
+  .view:not(.passing) > .hero[data-hero-state="loading"] .hero-shell::before{animation:none}
 }
 /* Everything the answer might turn out to be, held back until it is the
    answer. Direct children only: the campaign slides have a .hero-copy of their
@@ -747,7 +756,7 @@ body[data-theme="bridal"]{--plum:#5E2340;--gold:#806634;--ground:#FBF7F5;--sand:
   :root{--hero-shell-cream:123px}
   .hero[data-hero-state="loading"] .hero-shell{
     min-height:calc(clamp(400px,58vh,580px) + var(--hero-shell-cream) + var(--hero-dots-h))}
-  .hero[data-hero-state="loading"] .hero-shell::before{background-size:58% auto}
+  .view:not(.passing) > .hero[data-hero-state="loading"] .hero-shell::before{background-size:58% auto}
 }
 /* Narrow enough that the brand line takes two lines rather than one. */
 @media(max-width:383px){:root{--hero-shell-cream:138px}}
