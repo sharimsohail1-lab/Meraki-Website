@@ -714,12 +714,4 @@ module.exports = function handler(req, res) {
 /* Exported for tests; the handler above is the entry point Vercel calls. */
 module.exports.forget = catalogue.forget;
 module.exports.publicProduct = publicProduct;
-module.exports.publicSlugAliases = publicSlugAliases;
-module.exports.isStorefrontVisible = isStorefrontVisible;
-module.exports.publicImage = publicImage;
-module.exports.availableSizeLabels = availableSizeLabels;
-module.exports.collectionNames = collectionNames;
 module.exports.collectionSlug = collectionSlug;
-module.exports.publicCollectionNames = publicCollectionNames;
-module.exports.variantUrls = variantUrls;
-module.exports.sales = sales;

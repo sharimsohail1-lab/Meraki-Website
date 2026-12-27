@@ -202,7 +202,6 @@ h1.display em{font-style:italic;color:var(--plum)}
 .lede{margin:0;max-width:38ch;font:300 15px/1.85 var(--sans);color:var(--muted);text-wrap:pretty}
 .btnrow{display:flex;flex-wrap:wrap;gap:14px;margin-top:6px}
 .hero-img{flex:1 1 520px;position:relative;min-height:clamp(420px,72vh,820px);background:var(--stone)}
-.hero-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 22%}
 /* The film occupies the photograph's footprint exactly, so the hero's flex
    behaviour and the page below it are unchanged. display:block on the anchor
    stops the inline baseline gap from adding a stripe under it. */
@@ -451,7 +450,7 @@ h1.pname{margin:0;font:300 clamp(30px,3.6vw,46px)/1.1 var(--serif);letter-spacin
 .bagrow{display:flex;gap:20px;padding:20px 0;border-top:1px solid rgba(42,31,34,.13)}
 .bagrow .thumb{align-self:flex-start;flex:0 0 92px;aspect-ratio:3/4;background:var(--stone);overflow:hidden}
 .bagrow .thumb img{width:100%;height:100%;object-fit:cover;object-position:50% 15%}
-.bagrow a.name,.bagrow .name a{color:inherit}
+.bagrow .name a{color:inherit}
 .bagrow .name a:hover{color:var(--plum)}
 .bagrow .info{flex:1 1 auto;display:flex;flex-direction:column;gap:6px}
 
