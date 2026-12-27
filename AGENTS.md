@@ -151,8 +151,10 @@ the same document under two names: edit both.
   a piece with no rows there, and `collection_name` only when no `collection_names` array is stored.
 - **New Arrivals:** `new_arrivals_selection` says which pieces, never the order. Show newest first.
 - **Availability** follows the sizes left: `both` with none in stock is published as `made_to_order`,
-  and `ready_now` with every recorded size at 0 as `sold_out`. No sizes recorded means not known, so
-  it is never called sold out. A sold-out piece can still be asked about.
+  and `ready_now` with every recorded size at 0 as `sold_out`. With no sizes recorded, `ready_now` is
+  `sold_out` only when the App has marked the piece sold (`products.status`, read here and never
+  published). A sold-out piece can still be asked about. The App works out the same, and both test
+  against the same `availability-cases.json` (`test/fixtures/`). Change both copies together.
 - **Slugs:** `collectionSlug()` exists in both `api/products.js` and `script.js` and the two
   must stay identical. Product URLs also resolve `slug_aliases`, so old links keep working.
 - **Images:** App `variants` are keyed by the **longest side**, not the width. A `srcset`

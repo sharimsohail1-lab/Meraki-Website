@@ -8,6 +8,7 @@ real database: they run the real code against an invented shop held in memory.
 |---|---|
 | `sales.test.js` | Sale prices: rounding, which sale wins, New York days, and that no price is kept past midnight there. |
 | `catalogue.test.js` | Only published, unarchived pieces and named fields ever leave the server. Shared links and homepage settings too. |
+| `availability-cases.test.js` | What a piece shows as its sizes sell, on the cases the App tests too. |
 | `inquiries.test.js` | The price saved is the shop's and not the browser's, a repeat is saved once, and unavailable pieces are refused. |
 | `contracts.test.js` | Rules written in two places: image sizes, addresses, form choices, three functions, `AGENTS.md` = `CLAUDE.md`, and nothing extra published. |
 | `browser/journey.test.js` | One customer on a phone, from the homepage to a sent inquiry whose first reply is lost. |

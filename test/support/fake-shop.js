@@ -39,7 +39,7 @@ function product(over) {
     fabric: null, pieces: null, color: null, made: null, care: null,
     slug: null, website_status: 'published', website_availability: 'ready_now',
     website_published_at: '2026-08-01T00:00:00Z', created_at: '2026-08-01T00:00:00Z',
-    size_inventory: { 38: 7313 }, is_archived: null,
+    size_inventory: { 38: 7313 }, status: 'PRIVATE-status', is_archived: null,
     fulfillment_note: null, garment_details: null, slug_aliases: null,
     cost: 'PRIVATE-cost', internal_notes: 'PRIVATE-notes'
   }, over);
