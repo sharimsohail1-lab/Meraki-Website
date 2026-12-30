@@ -39,6 +39,20 @@ test('every photograph is asked for at a size and quality Vercel allows', functi
   assert.ok(images.qualities.indexOf(Number(asked[2])) !== -1);
 });
 
+test('the general link preview has the size both pages say it has', function () {
+  var jpeg = fs.readFileSync(path.join(front.ROOT, 'img/og.jpg')), at = 2;
+  /* Past the other blocks of the file, to the one that holds its size. */
+  while (jpeg[at + 1] < 0xC0 || jpeg[at + 1] > 0xC2) at += 2 + jpeg.readUInt16BE(at + 2);
+  var size = [jpeg.readUInt16BE(at + 7), jpeg.readUInt16BE(at + 5)];
+  assert.ok(jpeg.length < 300 * 1024, 'some messaging apps skip a larger file');
+  [front.read('index.html'), share.sharePage(null, 'nothing')].forEach(function (page) {
+    assert.match(page, /og:image" content="https:\/\/www\.merakibysaima\.com\/img\/og\.jpg"/);
+    ['width', 'height'].forEach(function (side, i) {
+      assert.equal(Number(page.match(new RegExp('og:image:' + side + '" content="(\\d+)"'))[1]), size[i]);
+    });
+  });
+});
+
 test('a collection has the same address on the server and in the browser', function () {
   var browser = front.fromScript(['collectionSlug']).collectionSlug;
   var expected = { 'The Roselle Collection': 'the-roselle-collection', 'Saima’s Edit': 'saimas-edit',
