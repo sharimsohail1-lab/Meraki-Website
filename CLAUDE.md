@@ -124,6 +124,8 @@ the same document under two names: edit both.
     width and quality must be in `vercel.json`'s `images`.
   - The Share button gives out this address, always on the canonical host. Links inside the site stay
     `#` links.
+- **`404.html`** is what Vercel answers with at an address that does not exist, at any depth. Its links
+  start with `/`, and it has no script: there is no cookie banner on it, so it may not measure anything.
 - **`.vercelignore`** keeps documents, SQL, tests, tools, `.github` and `img/source` off the public
   site. Never add `lib/`: the functions need it.
 - **`test/`** holds the checks GitHub runs on every pull request; [test/README.md](test/README.md) says

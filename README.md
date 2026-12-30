@@ -15,6 +15,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | File | What it does |
 |---|---|
 | `index.html` | Every view of the site. JavaScript shows one at a time. |
+| `404.html` | What a visitor sees at an address that does not exist. No script. |
 | `styles.css` | All styling. Palette and spacing variables are at the top, under `:root`. |
 | `script.js` | Routing, rendering, the inquiry bag and form, cookie consent and both ad pixels. |
 | `api/products.js` | `GET /api/products`: the published catalogue, with sale prices already worked out. Also answers `/product/<slug>`. |
@@ -27,6 +28,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | `lib/reuse.js` | Lets requests that arrive together share one read. |
 | `sql/` | The inquiry tables, run by hand in Supabase. See [sql/README.md](sql/README.md). |
 | `img/` | The logo, icons and editorial photographs that belong to the site itself. |
+| `img/og.jpg` | The picture a shared link to the site shows: the logo beside a photograph. Made by `tools/optimize-images.py`. |
 | `img/source/` | Originals of those photographs. Not published. |
 | `tools/optimize-images.py` | Rebuilds `img/` from `img/source/`. Not used for product photographs. |
 | `test/` | The checks run on every pull request. See [test/README.md](test/README.md). |
