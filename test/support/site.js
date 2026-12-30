@@ -51,7 +51,13 @@ function serve() {
 
     var file = path.join(ROOT, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
     fs.readFile(file, function (err, body) {
-      if (err) { res.statusCode = 404; res.end(); return; }
+      if (err) {
+        /* As Vercel does it. */
+        res.statusCode = 404;
+        res.setHeader('Content-Type', TYPES['.html']);
+        res.end(fs.readFileSync(path.join(ROOT, '404.html')));
+        return;
+      }
       res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
       res.end(path.basename(file) === 'script.js' ? withStubPixels(body.toString('utf8')) : body);
     });

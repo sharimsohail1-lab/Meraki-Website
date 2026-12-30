@@ -15,6 +15,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | File | What it does |
 |---|---|
 | `index.html` | Every view of the site. JavaScript shows one at a time. |
+| `404.html` | What a visitor sees at an address that does not exist. No script. |
 | `styles.css` | All styling. Palette and spacing variables are at the top, under `:root`. |
 | `script.js` | Routing, rendering, the inquiry bag and form, cookie consent and both ad pixels. |
 | `api/products.js` | `GET /api/products`: the published catalogue, with sale prices already worked out. Also answers `/product/<slug>`. |
