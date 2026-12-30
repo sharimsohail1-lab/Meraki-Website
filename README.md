@@ -26,6 +26,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | `lib/reuse.js` | Lets requests that arrive together share one read. |
 | `sql/` | The inquiry tables, run by hand in Supabase. See [sql/README.md](sql/README.md). |
 | `img/` | The logo, icons and editorial photographs that belong to the site itself. |
+| `img/og.jpg` | The picture a shared link to the site shows: the logo beside a photograph. Made by `tools/optimize-images.py`. |
 | `img/source/` | Originals of those photographs. Not published. |
 | `tools/optimize-images.py` | Rebuilds `img/` from `img/source/`. Not used for product photographs. |
 | `test/` | The checks run on every pull request. See [test/README.md](test/README.md). |

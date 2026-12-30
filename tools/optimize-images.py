@@ -7,6 +7,7 @@ Run this after dropping a new photograph into img/source/:
 
 Requires Pillow (`pip install Pillow`). It never crops, rotates, recolours or
 otherwise alters a photograph — it only resizes proportionally and re-encodes.
+The one exception is the link preview, img/og.jpg, which shows part of one.
 
 For every img/source/<name>.<ext> it writes:
     img/<name>.webp      full-size, capped at MAX_W
@@ -42,7 +43,11 @@ MED_QUALITY = 79
 SMALL_QUALITY = 78
 LOGO_H = 220      # the logo is never drawn taller than ~54px
 LOGO_QUALITY = 90
-OG_SOURCE = "p5"  # the hero photograph, reused for link previews
+OG_SOURCE = "p5"  # the photograph in the link preview
+OG_SIZE = (1200, 630)          # the wide shape messaging apps show whole
+OG_TOP = 170                   # where the visible part starts, in the original
+OG_GROUND = (0xFB, 0xF8, 0xF4)  # --ground in styles.css
+OG_LOGO_W = 440
 
 
 def resize(im, max_w=None, max_h=None):
@@ -62,19 +67,28 @@ def kb(path):
 
 
 def make_og_image():
-    """A JPEG copy of the hero photograph for link previews.
+    """The picture for link previews: the logo beside the photograph.
 
-    Uncropped and unaltered — only scaled down. Social platforms prefer JPEG or
+    A tall photograph on its own is cut by the apps wherever they like, often
+    through the face. Both halves are the originals, only scaled, and the
+    photograph is cut to its panel here instead. Social platforms prefer JPEG or
     PNG over WebP, hence the separate file.
     """
-    hero = SRC / f"{OG_SOURCE}.webp"
-    if not hero.exists():
+    photo, mark = SRC / f"{OG_SOURCE}.webp", SRC / "logo.png"
+    if not photo.exists() or not mark.exists():
         return
-    with Image.open(hero) as im:
-        out = resize(im.convert("RGB"), max_w=1200)
-        out.save(IMG / "og.jpg", "JPEG", quality=82, optimize=True, progressive=True)
-    print(f"og.jpg        {out.size[0]}x{out.size[1]} {kb(IMG / 'og.jpg'):.0f}kB "
-          f"(copy of {OG_SOURCE}, uncropped)")
+    w, h = OG_SIZE
+    half = w // 2
+    out = Image.new("RGB", OG_SIZE, OG_GROUND)
+    with Image.open(photo) as im:
+        part = im.convert("RGB").crop((0, OG_TOP, im.width, OG_TOP + round(im.width * h / half)))
+        out.paste(part.resize((half, h), Image.LANCZOS), (half, 0))
+    with Image.open(mark) as im:
+        logo = im.convert("RGBA")
+        logo = resize(logo.crop(logo.getchannel("A").getbbox()), max_w=OG_LOGO_W)
+        out.paste(logo, ((half - logo.width) // 2, (h - logo.height) // 2), logo)
+    out.save(IMG / "og.jpg", "JPEG", quality=85, optimize=True, progressive=True)
+    print(f"og.jpg        {w}x{h} {kb(IMG / 'og.jpg'):.0f}kB (logo beside {OG_SOURCE})")
 
 
 def main():
