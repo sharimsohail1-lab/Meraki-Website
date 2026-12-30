@@ -23,6 +23,7 @@ The rules for working on this code are in [CLAUDE.md](CLAUDE.md) (the same text 
 | `api/inquiries.js` | `POST /api/inquiries`: saves a customer's inquiry. The only thing the site writes. |
 | `lib/sales.js` | Decides which sale applies to a piece and what it costs. |
 | `lib/share-page.js` | The small page behind `/product/<slug>`, which gives a shared link its own preview. |
+| `lib/alert.js` | Emails the shop that an inquiry came in, without the customer's details. |
 | `lib/batch.js` | Splits large reads into groups so the catalogue can grow. |
 | `lib/reuse.js` | Lets requests that arrive together share one read. |
 | `sql/` | The inquiry tables, run by hand in Supabase. See [sql/README.md](sql/README.md). |
@@ -83,13 +84,14 @@ Vercel makes for each pull request.
 Vercel deploys `main` to production and gives every other branch a preview address. Work happens on
 a branch, through a pull request, where the checks in [test/](test/README.md) run by themselves.
 
-Two environment variables are set in the Vercel project, and neither may ever appear in this
+Three environment variables are set in the Vercel project, and none may ever appear in this
 repository or in browser code:
 
 | Variable | What it is |
 |---|---|
 | `SUPABASE_URL` | The address of the Supabase project |
 | `SUPABASE_SERVICE_KEY` | The server-side key |
+| `RESEND_API_KEY` | Production only. Can only send email, and only from `mail.merakibysaima.com`. Without it the site works and no alert is sent. |
 
 The primary domain is `www.merakibysaima.com`; the bare domain redirects to it. The canonical link,
 Open Graph tags and structured data in `index.html`, `SHARE_ORIGIN` in `script.js`, `SITE` in

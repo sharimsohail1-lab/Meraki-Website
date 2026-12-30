@@ -12,6 +12,7 @@
  */
 
 var salesLib = require('../lib/sales.js');
+var notifyNewInquiry = require('../lib/alert.js').notifyNewInquiry;
 
 var SUPABASE_URL = process.env.SUPABASE_URL;
 var SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -481,12 +482,17 @@ module.exports = function handler(req, res) {
       var row = Array.isArray(out) ? out[0] : out;
       if (!row || !row.inquiry_id) throw new Error('rpc returned no inquiry id');
 
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(row.duplicate ? 200 : 201).json({
-        ok: true,
-        inquiry_id: row.inquiry_id,
-        duplicate: row.duplicate === true
+      /* It is saved from here on. The email comes before the answer because
+         Vercel may stop the function once it has answered; it is given a few
+         seconds and cannot fail the inquiry. */
+      return (row.duplicate ? Promise.resolve() : notifyNewInquiry(row.inquiry_id)).then(function () {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(row.duplicate ? 200 : 201).json({
+          ok: true,
+          inquiry_id: row.inquiry_id,
+          duplicate: row.duplicate === true
+        });
       });
     })
     .catch(function (err) {

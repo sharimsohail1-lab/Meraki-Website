@@ -23,7 +23,7 @@ the same document under two names: edit both.
   `api/site-settings.js`. Every file in `api/` becomes a function, so shared server code goes
   in `lib/`. If a task seems to need a fourth function, stop and report instead of adding one.
 - **The Supabase boundary is server-side only.** The browser never calls Supabase.
-  `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` exist only as Vercel environment variables, read
+  `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` and `RESEND_API_KEY` exist only as Vercel environment variables, read
   by server code. No key ever goes into HTML or browser JS. Never weaken RLS.
 - **Don't write App-owned data.** That covers `website_settings`/`homepage_config`, products
   and sales. The only write is `POST /api/inquiries` → RPC `create_website_inquiry`.
@@ -72,6 +72,9 @@ the same document under two names: edit both.
   - Sale snapshot columns record the regular price, the discount and the sale id/name.
   - It is rate-limited per connection (an IPv6 /64 counts as one), and per instance only. It
     takes `application/json` only, so another site's page cannot post to it.
+  - A new inquiry is announced by `lib/alert.js`, through Resend, to `hello@merakibysaima.com`. Only
+    after the save, only in production, never for a duplicate, and a failed email never fails the
+    inquiry. The email carries no customer details: keep it that way.
   - A 409 `product_unavailable` names the `product_id`, so the form can say which piece to remove.
 - **`script.js`** holds everything client-side: the hash router, rendering, the bag, consent
   and both pixels.
