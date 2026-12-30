@@ -129,13 +129,21 @@ test('every homepage section the server can send has a place on the page', funct
 });
 
 test('the browser is never given the database', function () {
-  ['index.html', 'script.js', 'styles.css'].forEach(function (file) {
+  ['index.html', '404.html', 'script.js', 'styles.css'].forEach(function (file) {
     assert.doesNotMatch(front.read(file), /SUPABASE_(URL|SERVICE_KEY)|service_role|\/rest\/v1\//, file);
   });
 });
 
+test('the page for a wrong address works at any depth and measures nothing', function () {
+  var html = front.read('404.html').replace(/<!--[\s\S]*?-->/g, '');
+  var addresses = Array.from(html.matchAll(/(?:href|src)="([^"]*)"/g), function (m) { return m[1]; });
+  assert.ok(addresses.indexOf('/#/collection') !== -1 && addresses.indexOf('/') !== -1, 'a way back');
+  addresses.forEach(function (a) { assert.match(a, /^(\/|https:\/\/fonts\.)/, a); });
+  assert.doesNotMatch(html, /<script|<iframe|facebook|openai/i);
+});
+
 test('only the site itself is published', function () {
-  var SITE = ['index.html', 'script.js', 'styles.css', 'robots.txt', 'sitemap.xml', 'vercel.json',
+  var SITE = ['index.html', '404.html', 'script.js', 'styles.css', 'robots.txt', 'sitemap.xml', 'vercel.json',
     'api', 'lib', 'img', '.gitignore', '.vercelignore'];
   var ignored = front.read('.vercelignore').split('\n').filter(function (l) { return l && l[0] !== '#'; });
   assert.equal(ignored.indexOf('lib'), -1, 'the functions need lib/');
