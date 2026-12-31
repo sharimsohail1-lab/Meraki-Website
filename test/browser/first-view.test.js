@@ -37,7 +37,9 @@ test('the first photograph is not made to wait for the others', { timeout: 90000
       visit.release = send;
     });
     visit.count = function (what) { return visit.asked.filter(function (u) { return what.test(u); }).length; };
-    await page.goto(local.address + address);
+    /* Not until "load": that waits for the photograph held back above, once the
+       page has asked for it, so on a slow start neither would ever finish. */
+    await page.goto(local.address + address, { waitUntil: 'domcontentloaded' });
     return visit;
   }
 
@@ -72,5 +74,7 @@ test('the first photograph is not made to wait for the others', { timeout: 90000
     await visit.page.locator('#pdp-name:visible, #collection-grid a.card').first().waitFor();
     assert.equal(visit.count(/feather/), 0, address);
   }
-  assert.equal((await open('/?utm_source=x#/')).count(/feather/), 1);
+  var tagged = await open('/?utm_source=x#/');
+  await tagged.page.locator('#arrivals-track .rail-card').first().waitFor();
+  assert.equal(tagged.count(/feather/), 1);
 });
